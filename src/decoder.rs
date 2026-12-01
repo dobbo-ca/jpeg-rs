@@ -6,12 +6,13 @@ use crate::image::{Gray, Image, Rect, Rgba, Subsample, YCbCr};
 use crate::limits::{Ledger, Limits, check, refit};
 use crate::marker::Frame;
 use crate::par::{Gauge, ThreadPool};
+use crate::recon16;
 use crate::sample::{
     YccGeom, YccPlanes, chroma_prefilter, gray_to_rgba, rgb_to_rgba, ycbcr_upsample_convert,
     ycbcr_upsample_convert_n,
 };
 use crate::scan::{
-    Band, Ctx, Idct, IdctHook, Plane, component_block_size, decode_scan_band, downsampled_dims,
+    Band, Ctx, IdctHook, Plane, component_block_size, decode_scan_band, downsampled_dims,
     max_sampling,
 };
 use std::sync::atomic::AtomicBool;
@@ -612,7 +613,7 @@ fn decode_with(
             p.blocks = take_buf(&mut pool.blocks, nblk);
         }
         if let Some(h) = o.recon.idct {
-            p.idct = Idct::Hook(h);
+            p.idct = recon16::idct_of(h);
         }
         p.block_size = bs;
     }

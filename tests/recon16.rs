@@ -89,3 +89,44 @@ fn scale_and_region_are_unsupported() {
         assert_eq!(dec(&src, &o).unwrap_err(), Error::Unsupported);
     }
 }
+
+/// The decoder calls the IDCT of `recon16` directly; through a hook of the caller's own it gives
+/// the same pixels.
+#[test]
+fn direct_idct_equals_the_hook() {
+    fn own(dst: &mut [u8], stride: usize, coef: &[i32; 64]) {
+        let h = recon16(Recon16Chroma::Triangle).idct.unwrap();
+        h(dst, stride, coef);
+        std::hint::black_box(&dst);
+    }
+    for name in fixtures() {
+        let src = read(&format!("jpg/{name}"));
+        for format in [Format::Rgba, Format::YCbCr, Format::Gray] {
+            let direct = with(Recon16Chroma::Triangle, format);
+            let mut hooked = direct;
+            hooked.recon.idct = Some(own);
+            assert_eq!(dec(&src, &direct), dec(&src, &hooked), "{name} {format:?}");
+        }
+    }
+}
+
+/// A reused `Decoder` keeps its buffers: nothing of the frame before shows, also in the planes
+/// that start uncleared and after a cut stream.
+#[test]
+fn reuse_equals_one_shot() {
+    let l = Limits::default();
+    let no = AtomicBool::new(false);
+    for chroma in [Recon16Chroma::Triangle, Recon16Chroma::Nearest] {
+        for format in [Format::Rgba, Format::YCbCr] {
+            let o = with(chroma, format);
+            let mut dec = jpeg::Decoder::new();
+            for name in fixtures() {
+                let src = read(&format!("jpg/{name}"));
+                for s in [&src[..], &src[..src.len() * 3 / 4]] {
+                    let got = dec.decode(s, &o, &l, &no).cloned();
+                    assert_eq!(got, decode(s, &o, &l, &no), "{name} {format:?} {}", s.len());
+                }
+            }
+        }
+    }
+}
