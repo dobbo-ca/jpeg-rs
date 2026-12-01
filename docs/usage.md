@@ -111,3 +111,19 @@ let level1 = jpeg::decode(bytes, &o, &limits, &cancel)?; // floor(W/2) x floor(H
   by up to 100 levels there (on real Aperio slides about a quarter of the
   tiles fall under 40 dB at scale 2). Use the mode on such slides only with the colour model fixed first: `ColorModel::Rgb`
   (see Colour model), or an Adobe APP14 segment with transform 0 in the stream.
+
+## 16-bit fixed-point reconstruction
+
+`recon16(Recon16Chroma::Triangle)` is a ready-made `Recon`: another IDCT (saturating 16-bit
+arithmetic), triangle chroma upsampling of 4:2:2 and 4:2:0, and a 14-bit YCbCr to RGB conversion, for a
+caller that needs the pixels of a decoder built that way. What it matches: [parity.md](parity.md).
+Where its numbers come from: [decisions.md](decisions.md).
+
+```rust
+let o = DecodeOptions { format: Format::Rgba, recon: recon16(Recon16Chroma::Triangle), ..Default::default() };
+```
+
+- `Recon16Chroma::Nearest` replicates the chroma samples. Both leave 4:4:4 alone and replicate at 4:4:0,
+  4:1:1 and 4:1:0.
+- Scale 1 and no region, as for any `Recon` (`Error::Unsupported`). Gray and RGB streams use the IDCT only.
+- The default decode (`Recon::default()`) is not changed by it.

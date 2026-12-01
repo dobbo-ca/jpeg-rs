@@ -28,3 +28,6 @@ CPU without AVX-512), and natively when the hosted runner has AVX-512.
 Go tests with no Rust counterpart here: the zero-alloc and race tests (Go runtime), the limiter
 and cgroup tests, the SIMD kernel tests and `-tags purego`, and the tests that need libjpeg-turbo built
 (`JPEG_GOLDEN_REPRO`, `scripts/golden.sh`).
+`tests/recon16.rs` decodes the fixtures with `recon16` (same shape and error as the default, close
+pixels, any thread count, `Unsupported` with a scale or region); the unit tests in `src/recon16.rs` hold
+the vectors ([parity.md](parity.md)).
