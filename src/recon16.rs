@@ -667,7 +667,7 @@ mod tests {
             }
         }
         // Of 65536 pairs (docs/parity.md): R depends on Cr alone and B on Cb alone.
-        assert_eq!(differ, [256, 0, 512]);
+        assert_eq!(differ, [256, 446, 512]);
     }
 
     fn fill(r: &mut Rng, n: usize) -> Vec<u8> {

@@ -197,7 +197,7 @@ SIMD tier:
 
 **Colour.** The fixed-point constants are the formula's times 2^14, rounded. No difference from the
 formula, rounded to nearest (a half goes up), is over 1 level. Of 65536 chroma pairs R differs for 256
-(`Cr` = 179), G for COUNT_G and B for 512 (`Cb` = 3 and 253, where the formula is exactly a half).
+(`Cr` = 179), G for 446 and B for 512 (`Cb` = 3 and 253, where the formula is exactly a half).
 
 **Against the default triangle.** The weights and the rounding are the default decode's (libjpeg's
 `fancy upsampling`). The output differs in three places, and the test `triangle_against_the_default`
