@@ -49,6 +49,16 @@ pub const fn recon16(chroma: Recon16Chroma) -> Recon {
 fn idct_hook(dst: &mut [u8], stride: usize, coef: &[i32; 64]) {
     // The source multiplies coefficient and quantizer in 16 bits and keeps the low half.
     let c: [i16; 64] = std::array::from_fn(|i| coef[i] as i16);
+    idct_dq(simd::tier(), &c, &[1; 64], dst, stride);
+}
+
+/// The inverse DCT of the low 16 bits of `coef * quant`, in tier `t`. Rows that `dst` has no room
+/// for are left out.
+pub(crate) fn idct_dq(t: Tier, coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u8], stride: usize) {
+    if simd::idct16_try(t, coef, quant, dst, stride) {
+        return;
+    }
+    let c: [i16; 64] = std::array::from_fn(|i| coef[i].wrapping_mul(quant[i] as i16));
     let out = if c[1..].iter().fold(0, |a, &v| a | v) == 0 {
         idct_dc(c[0])
     } else {
@@ -78,7 +88,7 @@ const ROW_SHIFT: u32 = 16 - ACC;
 const COL_SHIFT: u32 = 1 + ACC;
 
 /// The rounding term of each row: one half, plus a correction of the column pass's truncations.
-const ROW_ROUND: [i32; 8] = {
+pub(crate) const ROW_ROUND: [i32; 8] = {
     let half = 1 << (ROW_SHIFT - 1);
     let k = 6 - ACC as i32;
     [
@@ -96,41 +106,41 @@ const ROW_ROUND: [i32; 8] = {
 /// Row weights, one table for each pair of rows that share a column weight: rows 0 and 4, 1 and 7,
 /// 2 and 6, 3 and 5. The first 16 are for the even coefficients (0, 2, 4, 6), the rest for the odd.
 #[rustfmt::skip]
-const T04: [i16; 32] = [
+pub(crate) const T04: [i16; 32] = [
     16384,  21407,  16384,   8867, -16384,  21407,  16384,  -8867,
     16384,  -8867,  16384, -21407,  16384,   8867, -16384, -21407,
     22725,  19266,  19266,  -4520,   4520,  19266,  19266, -22725,
     12873, -22725,   4520, -12873,  12873,   4520, -22725, -12873,
 ];
 #[rustfmt::skip]
-const T17: [i16; 32] = [
+pub(crate) const T17: [i16; 32] = [
     22725,  29692,  22725,  12299, -22725,  29692,  22725, -12299,
     22725, -12299,  22725, -29692,  22725,  12299, -22725, -29692,
     31521,  26722,  26722,  -6270,   6270,  26722,  26722, -31521,
     17855, -31521,   6270, -17855,  17855,   6270, -31521, -17855,
 ];
 #[rustfmt::skip]
-const T26: [i16; 32] = [
+pub(crate) const T26: [i16; 32] = [
     21407,  27969,  21407,  11585, -21407,  27969,  21407, -11585,
     21407, -11585,  21407, -27969,  21407,  11585, -21407, -27969,
     29692,  25172,  25172,  -5906,   5906,  25172,  25172, -29692,
     16819, -29692,   5906, -16819,  16819,   5906, -29692, -16819,
 ];
 #[rustfmt::skip]
-const T35: [i16; 32] = [
+pub(crate) const T35: [i16; 32] = [
     19266,  25172,  19266,  10426, -19266,  25172,  19266, -10426,
     19266, -10426,  19266, -25172,  19266,  10426, -19266, -25172,
     26722,  22654,  22654,  -5315,   5315,  22654,  22654, -26722,
     15137, -26722,   5315, -15137,  15137,   5315, -26722, -15137,
 ];
 
-const ROW_TABLE: [&[i16; 32]; 8] = [&T04, &T17, &T26, &T35, &T04, &T35, &T26, &T17];
+pub(crate) const ROW_TABLE: [&[i16; 32]; 8] = [&T04, &T17, &T26, &T35, &T04, &T35, &T26, &T17];
 
 /// tan(pi/16), tan(2 pi/16), tan(3 pi/16) - 1 and cos(4 pi/16) - 1 in 16 bits.
-const TG1: i16 = 13036;
-const TG2: i16 = 27146;
-const TG3: i16 = -21746;
-const COS4: i16 = -19195;
+pub(crate) const TG1: i16 = 13036;
+pub(crate) const TG2: i16 = 27146;
+pub(crate) const TG3: i16 = -21746;
+pub(crate) const COS4: i16 = -19195;
 
 /// The 32-bit sum of two 16-bit products, exact: no weight is below -31521.
 fn madd(a: i16, x: i16, b: i16, y: i16) -> i32 {
@@ -510,6 +520,7 @@ mod tests {
         for k in 1..=8 {
             let (count, want_in, want_out) = line(k);
             let mut r = Rng::class(k);
+            let mut each = [FNV0; 2];
             let (mut hi, mut ho, mut full) = (FNV0, FNV0, FNV0);
             for i in 0..count {
                 let (c, q) = block(k, i, &mut r);
@@ -524,10 +535,16 @@ mod tests {
                 }
                 ho = fnv(ho, &o);
                 full = fnv(full, &idct(&d.map(|v| v as i16)));
+                for (h, t) in each.iter_mut().zip(tiers()) {
+                    let mut o = [0u8; 64];
+                    idct_dq(t, &c, &q, &mut o, 8);
+                    *h = fnv(*h, &o);
+                }
             }
             assert_eq!(hi, want_in, "class {k}: the inputs are not the vectors'");
             assert_eq!(ho, want_out, "class {k}");
             assert_eq!(full, want_out, "class {k}, no shortcut");
+            assert_eq!(each, [want_out; 2], "class {k}, by tier");
         }
         assert!(outside > 1_000_000, "{outside} values outside i16");
     }

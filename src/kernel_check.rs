@@ -8,7 +8,7 @@
 //! resource error.
 use crate::encoder::{BitWriter, Quant, write_block_scalar};
 use crate::simd::{self, Tier};
-use crate::{dct, encoder, sample};
+use crate::{dct, encoder, recon16, sample};
 
 /// This CPU's SIMD tier, ignoring `JPEG_SIMD`: `"avx2"`, `"neon"` or `"scalar"`.
 pub fn hardware_tier() -> &'static str {
@@ -63,6 +63,22 @@ pub fn idct8(coef: &[i16; 64], quant: &[u16; 64], off: usize, stride: usize) -> 
     let mut disp = vec![0x55u8; len];
     simd::idct8_with(t, coef, quant, &mut disp[off..], stride);
     same("idct8 dispatch", &disp, &want)
+}
+
+/// The recon16 IDCT of a block at `stride` (8 to 31) and a start offset `off` (0 to 3), in every
+/// tier against scalar.
+pub fn idct16(
+    coef: &[i16; 64],
+    quant: &[u16; 64],
+    off: usize,
+    stride: usize,
+) -> Result<(), String> {
+    let (off, stride) = (off % 4, 8 + stride % 24);
+    let mut want = vec![0x55u8; off + 7 * stride + 8 + 3];
+    let mut got = want.clone();
+    recon16::idct_dq(Tier::Scalar, coef, quant, &mut want[off..], stride);
+    recon16::idct_dq(simd::hardware_tier(), coef, quant, &mut got[off..], stride);
+    same("idct16", &got, &want)
 }
 
 /// The reduced 4x4 IDCT of a block at `stride` (4 to 31) and a start offset `off` (0 to 3), as

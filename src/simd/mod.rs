@@ -199,6 +199,32 @@ pub(crate) fn idct8_try(
     }
 }
 
+/// `recon16::idct` of `coef * quant`, SIMD: false, with `dst` untouched, when `t` is scalar, `dst`
+/// is short for an 8x8 block at `stride`, or the block has no AC coefficient.
+#[inline]
+pub(crate) fn idct16_try(
+    t: Tier,
+    coef: &[i16; 64],
+    quant: &[u16; 64],
+    dst: &mut [u8],
+    stride: usize,
+) -> bool {
+    let fits = stride
+        .checked_mul(7)
+        .and_then(|v| v.checked_add(8))
+        .is_some_and(|need| need <= dst.len());
+    if !fits {
+        return false;
+    }
+    match t {
+        Tier::Scalar => false,
+        #[cfg(target_arch = "x86_64")]
+        Tier::Avx2(d) => x86::dispatch::idct16(d, coef, quant, dst, stride),
+        #[cfg(target_arch = "aarch64")]
+        Tier::Neon(d) => neon::dispatch::idct16(d, coef, quant, dst, stride),
+    }
+}
+
 /// The reduced 4x4 IDCT of a block with AC coefficients, `dst` a 4x4 block at `stride`.
 #[inline]
 pub(crate) fn idct4(coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u8], stride: usize) {

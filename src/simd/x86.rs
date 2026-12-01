@@ -9,6 +9,7 @@
 use crate::dct::Block;
 use crate::encoder::{BitWriter, HuffCode, Quant, ZZ_PERM, code_block, prep_coef, zigzag_mask};
 use crate::huff::{BitReader, DerivedTable};
+use crate::recon16;
 use crate::scan::decode_mcu_fast_impl;
 use crate::simd::{arr, arr_mut};
 use std::arch::x86_64::*;
@@ -387,6 +388,99 @@ fn idct4(coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u8], stride: usize) {
         let px = _mm_cvtsi128_si32(narrow_u8(add(wrapped, splat(128))));
         dst[r * stride..r * stride + 4].copy_from_slice(&px.to_le_bytes());
     }
+}
+
+/// Two rows of `recon16::idct_row`, one per lane, with the weights `t` and a rounding term each.
+#[inline]
+#[target_feature(enable = "avx2")]
+fn idct16_rows(x: V, t: &[i16; 32], lo: i32, hi: i32) -> V {
+    let w = |at| _mm256_broadcastsi128_si256(ld_i16x8(t, at));
+    let xe = _mm256_shufflehi_epi16::<0x88>(_mm256_shufflelo_epi16::<0x88>(x));
+    let xo = _mm256_shufflehi_epi16::<0xdd>(_mm256_shufflelo_epi16::<0xdd>(x));
+    let t1e = _mm256_madd_epi16(xe, w(0));
+    let t2e = _mm256_madd_epi16(xe, w(8));
+    let t1o = _mm256_madd_epi16(xo, w(16));
+    let t2o = _mm256_madd_epi16(xo, w(24));
+    let round = _mm256_set_m128i(_mm_set1_epi32(hi), _mm_set1_epi32(lo));
+    let a = add(add(t1e, round), _mm256_shuffle_epi32::<0x4e>(t2e));
+    let b = add(t1o, _mm256_shuffle_epi32::<0x4e>(t2o));
+    _mm256_shufflehi_epi16::<0x1b>(_mm256_packs_epi32(
+        sra::<11>(add(a, b)),
+        sra::<11>(sub(a, b)),
+    ))
+}
+
+/// `recon16::idct` of `coef * quant` (the low 16 bits of each product), `dst` an 8x8 block at
+/// `stride`: the row pass on two rows a vector, the column pass on eight columns. False, with
+/// `dst` untouched, when the block has no AC coefficient: the caller has a shortcut for it.
+#[target_feature(enable = "avx2")]
+fn idct16(coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u8], stride: usize) -> bool {
+    // Rows `a` and `b` in one vector.
+    let pair = |a: usize, b: usize| {
+        let c = _mm256_set_m128i(ld_i16x8(coef, 8 * b), ld_i16x8(coef, 8 * a));
+        let q = _mm256_set_m128i(ld_u16x8(quant, 8 * b), ld_u16x8(quant, 8 * a));
+        _mm256_mullo_epi16(c, q)
+    };
+    let (x04, x17, x35, x26) = (pair(0, 4), pair(1, 7), pair(3, 5), pair(2, 6));
+    let ac = _mm256_insert_epi16::<0>(x04, 0);
+    let ac = _mm256_or_si256(_mm256_or_si256(ac, x17), _mm256_or_si256(x35, x26));
+    if _mm256_testz_si256(ac, ac) == 1 {
+        return false;
+    }
+    let r = &recon16::ROW_ROUND;
+    let x04 = idct16_rows(x04, &recon16::T04, r[0], r[4]);
+    let x17 = idct16_rows(x17, &recon16::T17, r[1], r[7]);
+    let x35 = idct16_rows(x35, &recon16::T35, r[3], r[5]);
+    let x26 = idct16_rows(x26, &recon16::T26, r[2], r[6]);
+    let low = |v| _mm256_castsi256_si128(v);
+    let high = |v| _mm256_extracti128_si256::<1>(v);
+    let (x0, x4, x1, x7) = (low(x04), high(x04), low(x17), high(x17));
+    let (x3, x5, x2, x6) = (low(x35), high(x35), low(x26), high(x26));
+
+    let padd = |a, b| _mm_adds_epi16(a, b);
+    let psub = |a, b| _mm_subs_epi16(a, b);
+    let mulhi = |a, k: i16| _mm_mulhi_epi16(a, _mm_set1_epi16(k));
+    let t3 = padd(mulhi(x3, recon16::TG3), x3);
+    let t5 = padd(mulhi(x5, recon16::TG3), x5);
+    let tm765 = padd(t5, x3);
+    let tm465 = psub(x5, t3);
+    let t1 = mulhi(x1, recon16::TG1);
+    let t7 = mulhi(x7, recon16::TG1);
+    let tp765 = padd(x1, t7);
+    let tp465 = psub(t1, x7);
+    let t7 = padd(tp765, tm765);
+    let tp65 = psub(tp765, tm765);
+    let t4 = padd(tp465, tm465);
+    let tm65 = psub(tp465, tm465);
+    let t2 = mulhi(x2, recon16::TG2);
+    let t6 = mulhi(x6, recon16::TG2);
+    let tm03 = padd(x2, t6);
+    let tm12 = psub(t2, x6);
+    let t5 = psub(tp65, tm65);
+    let t6 = padd(tp65, tm65);
+    let t5 = padd(mulhi(t5, recon16::COS4), t5);
+    let t6 = padd(mulhi(t6, recon16::COS4), t6);
+    let tp03 = padd(x0, x4);
+    let tp12 = psub(x0, x4);
+    let t0 = padd(tp03, tm03);
+    let t3 = psub(tp03, tm03);
+    let t1 = padd(tp12, tm12);
+    let t2 = psub(tp12, tm12);
+
+    let shift = |y| _mm_add_epi16(_mm_srai_epi16::<6>(y), _mm_set1_epi16(128));
+    let rows = [
+        (padd(t0, t7), padd(t1, t6)),
+        (padd(t2, t5), padd(t3, t4)),
+        (psub(t3, t4), psub(t2, t5)),
+        (psub(t1, t6), psub(t0, t7)),
+    ];
+    let dst = &mut dst[..7 * stride + 8];
+    for (i, (a, b)) in rows.into_iter().enumerate() {
+        let v = _mm_packus_epi16(shift(a), shift(b));
+        st8(dst, 2 * i * stride, v);
+        sth8(dst, (2 * i + 1) * stride, v);
+    }
+    true
 }
 
 /// `sample::color_row` over the first `y.len() & !15` pixels (16 per step, in 16-bit lanes, as Go's

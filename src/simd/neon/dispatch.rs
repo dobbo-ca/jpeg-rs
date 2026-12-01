@@ -100,3 +100,15 @@ pub(in crate::simd) fn downsample_h2v2_row(
     // SAFETY: `Detected` is built only by `hardware_tier` after detecting NEON, the kernel's feature.
     unsafe { super::downsample_h2v2_row(dst, r0, r1) }
 }
+
+#[inline]
+pub(in crate::simd) fn idct16(
+    _: Detected,
+    coef: &[i16; 64],
+    quant: &[u16; 64],
+    dst: &mut [u8],
+    stride: usize,
+) -> bool {
+    // SAFETY: `Detected` is built only by `hardware_tier` after detecting NEON, the kernel's feature.
+    unsafe { super::idct16(coef, quant, dst, stride) }
+}

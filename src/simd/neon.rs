@@ -4,6 +4,7 @@
 //! pass it to `mem`, where the one load or store is. `dispatch` calls the kernels, one safe
 //! function each, which takes the proof that `Tier::Neon` was detected.
 use crate::encoder::Quant;
+use crate::recon16;
 use crate::simd::{arr, arr_mut};
 use std::arch::aarch64::*;
 
@@ -266,6 +267,109 @@ fn idct4(coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u8], stride: usize) {
         let px = vget_lane_u32::<0>(vreinterpret_u32_u8(narrow_u8(add(wrapped, splat(128)))));
         dst[r * stride..r * stride + 4].copy_from_slice(&px.to_le_bytes());
     }
+}
+
+/// The four sums of two products each, as x86's `madd`.
+#[inline]
+#[target_feature(enable = "neon")]
+fn madd16(a: int16x8_t, b: int16x8_t) -> int32x4_t {
+    vpaddq_s32(
+        vmull_s16(vget_low_s16(a), vget_low_s16(b)),
+        vmull_high_s16(a, b),
+    )
+}
+
+/// `recon16::idct_row`.
+#[inline]
+#[target_feature(enable = "neon")]
+fn idct16_row(x: int16x8_t, t: &[i16; 32], round: i32) -> int16x8_t {
+    let e = vreinterpretq_s32_s16(vuzp1q_s16(x, x));
+    let o = vreinterpretq_s32_s16(vuzp2q_s16(x, x));
+    let xe = vreinterpretq_s16_s32(vzip1q_s32(e, e));
+    let xo = vreinterpretq_s16_s32(vzip1q_s32(o, o));
+    let t1e = madd16(xe, ld_i16x8(t, 0));
+    let t2e = madd16(xe, ld_i16x8(t, 8));
+    let t1o = madd16(xo, ld_i16x8(t, 16));
+    let t2o = madd16(xo, ld_i16x8(t, 24));
+    let a = vaddq_s32(vaddq_s32(t1e, vdupq_n_s32(round)), vextq_s32::<2>(t2e, t2e));
+    let b = vaddq_s32(t1o, vextq_s32::<2>(t2o, t2o));
+    vcombine_s16(
+        vqmovn_s32(vshrq_n_s32::<11>(vaddq_s32(a, b))),
+        vrev64_s16(vqmovn_s32(vshrq_n_s32::<11>(vsubq_s32(a, b)))),
+    )
+}
+
+/// `recon16::idct` of `coef * quant` (the low 16 bits of each product), as `x86::idct16`: false,
+/// with `dst` untouched, when the block has no AC coefficient.
+#[target_feature(enable = "neon")]
+fn idct16(coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u8], stride: usize) -> bool {
+    let mut x = [vdupq_n_s16(0); 8];
+    let mut ac = vdupq_n_s16(0);
+    for r in 0..8 {
+        let q = vreinterpretq_s16_u16(ld_u16x8(quant, 8 * r));
+        x[r] = vmulq_s16(ld_i16x8(coef, 8 * r), q);
+        ac = vorrq_s16(
+            ac,
+            if r == 0 {
+                vsetq_lane_s16::<0>(0, x[0])
+            } else {
+                x[r]
+            },
+        );
+    }
+    if vmaxvq_u16(vreinterpretq_u16_s16(ac)) == 0 {
+        return false;
+    }
+    for r in 0..8 {
+        x[r] = idct16_row(x[r], recon16::ROW_TABLE[r], recon16::ROW_ROUND[r]);
+    }
+    let [x0, x1, x2, x3, x4, x5, x6, x7] = x;
+    let padd = |a, b| vqaddq_s16(a, b);
+    let psub = |a, b| vqsubq_s16(a, b);
+    // The doubled high half, saturated only for -32768 squared (no constant is -32768), halved.
+    let mulhi = |a, k: i16| vshrq_n_s16::<1>(vqdmulhq_n_s16(a, k));
+    let t3 = padd(mulhi(x3, recon16::TG3), x3);
+    let t5 = padd(mulhi(x5, recon16::TG3), x5);
+    let tm765 = padd(t5, x3);
+    let tm465 = psub(x5, t3);
+    let t1 = mulhi(x1, recon16::TG1);
+    let t7 = mulhi(x7, recon16::TG1);
+    let tp765 = padd(x1, t7);
+    let tp465 = psub(t1, x7);
+    let t7 = padd(tp765, tm765);
+    let tp65 = psub(tp765, tm765);
+    let t4 = padd(tp465, tm465);
+    let tm65 = psub(tp465, tm465);
+    let t2 = mulhi(x2, recon16::TG2);
+    let t6 = mulhi(x6, recon16::TG2);
+    let tm03 = padd(x2, t6);
+    let tm12 = psub(t2, x6);
+    let t5 = psub(tp65, tm65);
+    let t6 = padd(tp65, tm65);
+    let t5 = padd(mulhi(t5, recon16::COS4), t5);
+    let t6 = padd(mulhi(t6, recon16::COS4), t6);
+    let tp03 = padd(x0, x4);
+    let tp12 = psub(x0, x4);
+    let t0 = padd(tp03, tm03);
+    let t3 = psub(tp03, tm03);
+    let t1 = padd(tp12, tm12);
+    let t2 = psub(tp12, tm12);
+    let rows = [
+        padd(t0, t7),
+        padd(t1, t6),
+        padd(t2, t5),
+        padd(t3, t4),
+        psub(t3, t4),
+        psub(t2, t5),
+        psub(t1, t6),
+        psub(t0, t7),
+    ];
+    let dst = &mut dst[..7 * stride + 8];
+    for (r, y) in rows.into_iter().enumerate() {
+        let y = vaddq_s16(vshrq_n_s16::<6>(y), vdupq_n_s16(128));
+        st8(dst, r * stride, vqmovun_s16(y));
+    }
+    true
 }
 
 /// `sample::color_row` for the first `y.len() & !7` pixels; returns how many it did.
