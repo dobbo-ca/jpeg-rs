@@ -167,3 +167,10 @@ path = "fuzz_targets/simd_idct16.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "simd_color16"
+path = "fuzz_targets/simd_color16.rs"
+test = false
+doc = false
+bench = false

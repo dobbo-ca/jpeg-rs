@@ -482,6 +482,30 @@ fn idct4_short_dst_is_refused() {
     }
 }
 
+/// Every chroma pair with every Y, and the edge sizes at offset slices.
+#[test]
+fn color16_row_matches_scalar() {
+    let ys: Vec<u8> = (0..=255).collect();
+    for t in tiers() {
+        let (mut want, mut got) = (vec![0u8; 1024], vec![0u8; 1024]);
+        for cb in 0..=255u8 {
+            for cr in 0..=255u8 {
+                let (b, r) = ([cb; 256], [cr; 256]);
+                crate::recon16::color_row_with(t, &mut got, &ys, &b, &r);
+                crate::recon16::color_row_with(Tier::Scalar, &mut want, &ys, &b, &r);
+                assert!(got == want, "cb {cb} cr {cr}");
+            }
+        }
+    }
+    let mut rng = Rng(0xc016_0000_9e37_79b9);
+    for n in SIZES {
+        for off in 0..3 {
+            let (y, cb, cr) = (rng.bytes(n), rng.bytes(n), rng.bytes(n));
+            crate::kernel_check::color16_row(&y, &cb, &cr, off).unwrap();
+        }
+    }
+}
+
 #[test]
 fn color_row_matches_scalar() {
     let mut rng = Rng(0x1234_5678_9abc_def1);
