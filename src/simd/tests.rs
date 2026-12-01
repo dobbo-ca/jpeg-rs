@@ -494,6 +494,10 @@ fn color16_row_matches_scalar() {
                 crate::recon16::color_row_with(t, &mut got, &ys, &b, &r);
                 crate::recon16::color_row_with(Tier::Scalar, &mut want, &ys, &b, &r);
                 assert!(got == want, "cb {cb} cr {cr}");
+                #[cfg(target_arch = "x86_64")]
+                if color16_row_x86(false, &mut got, &ys, &b, &r) == Some(256) {
+                    assert!(got == want, "avx2 cb {cb} cr {cr}");
+                }
             }
         }
     }

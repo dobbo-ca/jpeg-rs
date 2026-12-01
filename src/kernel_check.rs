@@ -144,7 +144,25 @@ pub fn color16_row(y: &[u8], cb: &[u8], cr: &[u8], off: usize) -> Result<(), Str
     let mut got = want.clone();
     recon16::color_row_with(Tier::Scalar, &mut want[off..off + 4 * n], y, cb, cr);
     recon16::color_row_with(simd::hardware_tier(), &mut got[off..off + 4 * n], y, cb, cr);
-    same("color16_row", &got, &want)
+    same("color16_row", &got, &want)?;
+    // Each x86 kernel on its own: the pixels it says it did.
+    #[cfg(target_arch = "x86_64")]
+    for wide in [false, true] {
+        let mut got = vec![0x55u8; 4 * n + 6];
+        if let Some(done) = simd::color16_row_x86(wide, &mut got[off..off + 4 * n], y, cb, cr) {
+            got[off + 4 * done..].copy_from_slice(&want[off + 4 * done..]);
+            same(
+                if wide {
+                    "color16_row avx512"
+                } else {
+                    "color16_row avx2"
+                },
+                &got,
+                &want,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// The h2v1 fancy upsample of `row`, to `2 * row.len()` samples or one fewer when `odd`.

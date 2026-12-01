@@ -305,10 +305,36 @@ pub(crate) fn color16_row(t: Tier, dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8
     match t {
         Tier::Scalar => 0,
         #[cfg(target_arch = "x86_64")]
-        Tier::Avx2(d) => x86::dispatch::color16_row(d, dst, y, cb, cr),
+        Tier::Avx2(d) => match avx512() {
+            Some(w) => x86::dispatch::color16_row_512(d, w, dst, y, cb, cr),
+            None => x86::dispatch::color16_row(d, dst, y, cb, cr),
+        },
         #[cfg(target_arch = "aarch64")]
         Tier::Neon(d) => neon::dispatch::color16_row(d, dst, y, cb, cr),
     }
+}
+
+/// [`color16_row`] through one x86 kernel on its own, as [`color_row_x86`].
+#[cfg(target_arch = "x86_64")]
+pub(crate) fn color16_row_x86(
+    wide: bool,
+    dst: &mut [u8],
+    y: &[u8],
+    cb: &[u8],
+    cr: &[u8],
+) -> Option<usize> {
+    let n = y.len();
+    let Tier::Avx2(d) = hardware_tier() else {
+        return None;
+    };
+    if cb.len() < n || cr.len() < n || dst.len() / 4 < n {
+        return None;
+    }
+    if wide {
+        let w = avx512()?;
+        return Some(x86::dispatch::color16_row_512(d, w, dst, y, cb, cr));
+    }
+    Some(x86::dispatch::color16_row(d, dst, y, cb, cr))
 }
 
 /// The h2v1 fancy upsample of interior columns `start..end` (each has both neighbours): returns
