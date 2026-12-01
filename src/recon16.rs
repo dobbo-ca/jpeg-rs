@@ -375,6 +375,13 @@ fn triangle(
     2 * (c0 - s0)
 }
 
+/// Each sample of `s`, `N` times.
+fn replicate<const N: usize>(buf: &mut [u8], s: &[u8]) {
+    for (d, &v) in buf.as_chunks_mut::<N>().0.iter_mut().zip(s) {
+        *d = [v; N];
+    }
+}
+
 /// Upsamples and converts `src` into `dst`. Both rects count from their own origin.
 fn to_rgba(t: Tier, dst: &mut Rgba, src: &YCbCr, smooth: bool) {
     let side = |a: i32, b: i32| usize::try_from(a.min(b)).unwrap_or(0);
@@ -439,8 +446,9 @@ fn to_rgba(t: Tier, dst: &mut Rgba, src: &YCbCr, smooth: bool) {
                 triangle(t, &mut crs, cr, far(fcr), c0, c1);
             } else {
                 for (d, s) in [(&mut cbs, cb), (&mut crs, cr)] {
-                    for (d, &v) in d.chunks_exact_mut(hx).zip(&s[c0..c1]) {
-                        d.fill(v);
+                    match hx {
+                        2 => replicate::<2>(d, &s[c0..c1]),
+                        _ => replicate::<4>(d, &s[c0..c1]),
                     }
                 }
             }
