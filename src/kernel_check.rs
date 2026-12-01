@@ -136,6 +136,17 @@ pub fn color_row(y: &[u8], cb: &[u8], cr: &[u8], off: usize) -> Result<(), Strin
     Ok(())
 }
 
+/// [`color_row`] for recon16.
+pub fn color16_row(y: &[u8], cb: &[u8], cr: &[u8], off: usize) -> Result<(), String> {
+    let n = y.len().min(cb.len()).min(cr.len());
+    let (y, cb, cr, off) = (&y[..n], &cb[..n], &cr[..n], off % 3);
+    let mut want = vec![0x55u8; 4 * n + 6];
+    let mut got = want.clone();
+    recon16::color_row_with(Tier::Scalar, &mut want[off..off + 4 * n], y, cb, cr);
+    recon16::color_row_with(simd::hardware_tier(), &mut got[off..off + 4 * n], y, cb, cr);
+    same("color16_row", &got, &want)
+}
+
 /// The h2v1 fancy upsample of `row`, to `2 * row.len()` samples or one fewer when `odd`.
 pub fn h2v1(row: &[u8], odd: bool) -> Result<(), String> {
     let dsw = row.len();

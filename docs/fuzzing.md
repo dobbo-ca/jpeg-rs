@@ -21,5 +21,6 @@ workflow `fuzz.yml` (weekly and `workflow_dispatch`, `max_total_time` per target
 corpus is cached between runs, per architecture).
 `recon16` decodes any stream with the `recon16` hooks (same error and bounds as the default decode,
 every pixel written) and calls the hooks directly with any rect, stride and buffer length.
-`simd_idct16` compares its IDCT with scalar, as the other `simd_*` targets do, on both architectures.
+`simd_idct16` and `simd_color16` compare its kernels with scalar, as the other `simd_*` targets do, on
+both architectures.
 `fuzz-one.yml` (dispatch only) runs one target on one architecture.

@@ -229,3 +229,15 @@ pub(in crate::simd) fn idct16(
     // SAFETY: `Detected` is built only by `hardware_tier` after detecting AVX2, the kernel's feature.
     unsafe { super::idct16(coef, quant, dst, stride) }
 }
+
+#[inline]
+pub(in crate::simd) fn color16_row(
+    _: Detected,
+    dst: &mut [u8],
+    y: &[u8],
+    cb: &[u8],
+    cr: &[u8],
+) -> usize {
+    // SAFETY: `Detected` is built only by `hardware_tier` after detecting AVX2, the kernel's feature.
+    unsafe { super::color16_row(dst, y, cb, cr) }
+}

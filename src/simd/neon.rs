@@ -400,6 +400,49 @@ fn color_row(dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) -> usize {
     n
 }
 
+/// `floor((lo, hi) / 2^14) + y`, clamped to a byte; every lane of the shift fits an `i16`.
+#[inline]
+#[target_feature(enable = "neon")]
+fn out14(v: V, y: int16x8_t) -> uint8x8_t {
+    let d = vcombine_s16(vshrn_n_s32::<14>(v.0), vshrn_n_s32::<14>(v.1));
+    vqmovun_s16(vaddq_s16(d, y))
+}
+
+/// `recon16::color_row` for the first `y.len() & !7` pixels; returns how many it did.
+#[target_feature(enable = "neon")]
+fn color16_row(dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) -> usize {
+    let n = y.len() & !7;
+    let half = recon16::HALF;
+    let (o_r, o_g, o_b) = (
+        vdupq_n_s32(recon16::OFF_R + half),
+        vdupq_n_s32(recon16::OFF_G + half),
+        vdupq_n_s32(recon16::OFF_B + half),
+    );
+    let wide = |s, i| vreinterpretq_s16_u16(vmovl_u8(ld8(s, i)));
+    // `v + x * k`.
+    let mla = |v: V, x: int16x8_t, k: i32| {
+        V(
+            vmlal_n_s16(v.0, vget_low_s16(x), k as i16),
+            vmlal_high_n_s16(v.1, x, k as i16),
+        )
+    };
+    let alpha = vdup_n_u8(255);
+    let mut i = 0;
+    while i < n {
+        let (yy, xb, xr) = (wide(y, i), wide(cb, i), wide(cr, i));
+        let r = out14(mla(V(o_r, o_r), xr, recon16::CR_R), yy);
+        let g = mla(V(o_g, o_g), xb, recon16::CB_G);
+        let g = out14(mla(g, xr, recon16::CR_G), yy);
+        let b = out14(mla(V(o_b, o_b), xb, recon16::CB_B), yy);
+        let rg = vreinterpretq_u16_u8(vcombine_u8(vzip1_u8(r, g), vzip2_u8(r, g)));
+        let ba = vreinterpretq_u16_u8(vcombine_u8(vzip1_u8(b, alpha), vzip2_u8(b, alpha)));
+        st16(dst, 4 * i, vreinterpretq_u8_u16(vzip1q_u16(rg, ba)));
+        st16(dst, 4 * i + 16, vreinterpretq_u8_u16(vzip2q_u16(rg, ba)));
+        i += 8;
+    }
+    n
+}
+
 /// `sample::h2v1_row`'s interior columns `start..end` in blocks of 8; returns the first column
 /// not done. Needs `row[..=end]` and `dst[..2 * end]`.
 #[target_feature(enable = "neon")]

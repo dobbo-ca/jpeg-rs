@@ -274,14 +274,14 @@ fn idct_dc(dc: i16) -> [u8; 64] {
 /// `G = Y - 0.34414 Cb - 0.71414 Cr + 135.45984`
 /// `B = Y + 1.77200 Cb - 226.816`
 const BITS: u32 = 14;
-const CR_R: i32 = 22970;
-const CB_G: i32 = -5638;
-const CR_G: i32 = -11700;
-const CB_B: i32 = 29032;
-const OFF_R: i32 = -2940207;
-const OFF_G: i32 = 2219374;
-const OFF_B: i32 = -3716153;
-const HALF: i32 = 1 << (BITS - 1);
+pub(crate) const CR_R: i32 = 22970;
+pub(crate) const CB_G: i32 = -5638;
+pub(crate) const CR_G: i32 = -11700;
+pub(crate) const CB_B: i32 = 29032;
+pub(crate) const OFF_R: i32 = -2940207;
+pub(crate) const OFF_G: i32 = 2219374;
+pub(crate) const OFF_B: i32 = -3716153;
+pub(crate) const HALF: i32 = 1 << (BITS - 1);
 
 /// One row of YCbCr to RGBA, alpha 255. The three rows have the same length, `dst` four times it.
 fn color_row(dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) {
@@ -296,6 +296,19 @@ fn color_row(dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) {
             255,
         ];
     }
+}
+
+/// [`color_row`] in tier `t`: the SIMD kernel does its blocks and, on a row of 16 or more, the
+/// last 16 pixels again; the scalar loop does the rest.
+pub(crate) fn color_row_with(t: Tier, dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) {
+    let n = y.len();
+    let mut done = simd::color16_row(t, dst, y, cb, cr);
+    if done > 0 && done < n && n >= 16 {
+        let c = n - 16;
+        simd::color16_row(t, &mut dst[4 * c..], &y[c..], &cb[c..], &cr[c..]);
+        done = n;
+    }
+    color_row(&mut dst[4 * done..], &y[done..], &cb[done..], &cr[done..]);
 }
 
 // ---- upsampling ----
@@ -381,7 +394,7 @@ fn to_rgba(t: Tier, dst: &mut Rgba, src: &YCbCr, smooth: bool) {
             return;
         };
         if hx == 1 {
-            color_row(out, yr, &cb[..w], &cr[..w]);
+            color_row_with(t, out, yr, &cb[..w], &cr[..w]);
             continue;
         }
         let far = |f| (vx == 2).then_some(f);
@@ -399,7 +412,7 @@ fn to_rgba(t: Tier, dst: &mut Rgba, src: &YCbCr, smooth: bool) {
                     }
                 }
             }
-            color_row(out, yr, &cbs[at..at + yr.len()], &crs[at..at + yr.len()]);
+            color_row_with(t, out, yr, &cbs[at..at + yr.len()], &crs[at..at + yr.len()]);
         }
     }
 }
