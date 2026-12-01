@@ -200,8 +200,9 @@ formula, rounded to nearest (a half goes up), is over 1 level. Of 65536 chroma p
 (`Cr` = 179), G for 446 and B for 512 (`Cb` = 3 and 253, where the formula is exactly a half).
 
 **Against the default triangle.** The weights and the rounding are the default decode's (libjpeg's
-`fancy upsampling`). The output differs in three places, and the test `triangle_against_the_default`
-shows that there are no others:
+`fancy upsampling`). At 4:4:0 the default has a triangle too, and `recon16` replicates. At 4:2:2 and
+4:2:0 the upsampled chroma differs in these places, and the test `triangle_against_the_default` shows
+that there are no others:
 
 - the last column, for an even width with block padding beside it, and the last row (4:2:0) for an
   even height with padding below: the default repeats the last real chroma sample, `recon16` reads the

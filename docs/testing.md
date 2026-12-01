@@ -29,5 +29,6 @@ Go tests with no Rust counterpart here: the zero-alloc and race tests (Go runtim
 and cgroup tests, the SIMD kernel tests and `-tags purego`, and the tests that need libjpeg-turbo built
 (`JPEG_GOLDEN_REPRO`, `scripts/golden.sh`).
 `tests/recon16.rs` decodes the fixtures with `recon16` (same shape and error as the default, close
-pixels, any thread count, `Unsupported` with a scale or region); the unit tests in `src/recon16.rs` hold
+pixels, any thread count, `Unsupported` with a scale or region, the direct IDCT call against the hook, a
+reused `Decoder` against one-shot decodes); the unit tests in `src/recon16.rs` hold
 the vectors ([parity.md](parity.md)).

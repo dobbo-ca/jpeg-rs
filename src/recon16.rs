@@ -26,7 +26,8 @@ pub enum Recon16Chroma {
 /// colour conversion. It does not match libjpeg-turbo; `docs/parity.md` says what it matches. As
 /// any `Recon` it is for scale 1 and no region ([`Error::Unsupported`](crate::Error::Unsupported)
 /// otherwise). The hooks allocate nothing and spawn no thread, and a buffer too short for its rect
-/// leaves the rows that do not fit unwritten.
+/// leaves the rows that do not fit unwritten. Called directly on a cropped [`YCbCr`], a chroma row is
+/// the `c_stride` samples from its start: what lies right of the crop counts as padding.
 ///
 /// ```
 /// use jpeg::{DecodeOptions, Format, Recon16Chroma, recon16};
@@ -368,7 +369,8 @@ fn triangle(
 ) -> usize {
     // One more column on each side, where the plane has it, so no step ends in the row kernels'
     // first and last column cases; their outputs are dropped.
-    let (s0, s1) = (c0.saturating_sub(1), (c1 + 1).min(near.len()));
+    let len = far.map_or(near.len(), |f| near.len().min(f.len()));
+    let (s0, s1) = (c0.saturating_sub(1), (c1 + 1).min(len));
     let n = s1 - s0;
     match far {
         None => h2v1_row_with(t, buf, &near[s0..s1], n, 2 * n),
@@ -404,8 +406,15 @@ fn to_rgba(t: Tier, dst: &mut Rgba, src: &YCbCr, smooth: bool) {
     if w == 0 || cs < cw {
         return;
     }
-    // The chroma rows the planes hold, block padding included.
-    let rows = src.cb.len().min(src.cr.len()) / cs;
+    // The chroma rows the planes hold, block padding included. The last one may end before its
+    // stride, as in a cropped image; the samples it has are the row.
+    let clen = src.cb.len().min(src.cr.len());
+    let rows = clen.checked_sub(cw).map_or(0, |v| v / cs + 1);
+    let plane_row = |y: usize| -> Option<std::ops::Range<usize>> {
+        let at = y.checked_mul(cs)?;
+        let end = at.saturating_add(cs).min(clen);
+        (end.checked_sub(at)? >= cw).then_some(at..end)
+    };
     let smooth = smooth && hx == 2;
     let (mut cbs, mut crs) = ([0u8; STEP + 4], [0u8; STEP + 4]);
     for y in 0..h {
@@ -417,17 +426,15 @@ fn to_rgba(t: Tier, dst: &mut Rgba, src: &YCbCr, smooth: bool) {
             (true, false) => cy.saturating_sub(1),
             (true, true) => (cy + 1).min(rows.saturating_sub(1)),
         };
-        let chroma = |p| row(p, cs, cy, cs);
-        let further = |p| row(p, cs, fy, cs);
-        let (Some(yr), Some(cb), Some(cr), Some(fcb), Some(fcr)) = (
+        let (Some(yr), Some(near), Some(far)) = (
             row(&src.y, src.y_stride, y, w),
-            chroma(&src.cb),
-            chroma(&src.cr),
-            further(&src.cb),
-            further(&src.cr),
+            plane_row(cy),
+            plane_row(fy),
         ) else {
             return;
         };
+        let (cb, cr) = (&src.cb[near.clone()], &src.cr[near]);
+        let (fcb, fcr) = (&src.cb[far.clone()], &src.cr[far]);
         let out = y
             .checked_mul(dst.stride)
             .and_then(|at| dst.pix.get_mut(at..at.checked_add(out_len)?));
@@ -927,6 +934,33 @@ mod tests {
             }
         }
         assert!(column > 0 && bottom > 0 && narrow > 0);
+    }
+
+    /// Chroma planes that end with their last real sample, as a cropped image's: every pixel is
+    /// written, and only what reads the missing padding can differ.
+    #[test]
+    fn planes_without_the_last_padding() {
+        let mut r = Rng::class(104);
+        for ratio in RATIOS {
+            for (w, h) in [(1, 1), (2, 2), (9, 5), (17, 15), (30, 30), (31, 33)] {
+                let full = image(&mut r, w, h, ratio);
+                let mut cut = full.clone();
+                let (cw, ch) = (w.div_ceil(ratio.1), h.div_ceil(ratio.2));
+                let len = (ch - 1) * cut.c_stride + cw;
+                cut.cb.truncate(len);
+                cut.cr.truncate(len);
+                for smooth in [false, true] {
+                    let (mut a, mut b) = (black(w, h, 4 * w), black(w, h, 4 * w));
+                    to_rgba(simd::tier(), &mut a, &full, smooth);
+                    to_rgba(simd::tier(), &mut b, &cut, smooth);
+                    assert!(b.pix.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+                    for (y, (a, b)) in a.pix.chunks(4 * w).zip(b.pix.chunks(4 * w)).enumerate() {
+                        let last = y + 2 * ratio.2 >= h;
+                        assert!(last && smooth || a == b, "{:?} {w}x{h} row {y}", ratio.0);
+                    }
+                }
+            }
+        }
     }
 
     /// Any rect, stride and buffer length: no panic.

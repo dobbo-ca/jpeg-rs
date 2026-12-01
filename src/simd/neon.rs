@@ -2,7 +2,8 @@
 //! `#[target_feature(enable = "neon")]` functions with no `unsafe`: they reach memory through the
 //! helpers below, which turn a slice and an offset into an array reference (`super::arr`) and
 //! pass it to `mem`, where the one load or store is. `dispatch` calls the kernels, one safe
-//! function each, which takes the proof that `Tier::Neon` was detected.
+//! function each, which takes the proof that `Tier::Neon` was detected. The `idct16` kernel is a
+//! translation of third-party code: see NOTICE for the origin and licence.
 use crate::encoder::Quant;
 use crate::recon16;
 use crate::simd::{arr, arr_mut};

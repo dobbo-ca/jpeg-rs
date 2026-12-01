@@ -60,4 +60,5 @@ Details: [docs/limits.md](docs/limits.md), [docs/threading.md](docs/threading.md
 
 ## Licence
 
-Apache-2.0, see `LICENSE`. `NOTICE` has the libjpeg-turbo licences (IJG, BSD-3-Clause, zlib).
+Apache-2.0, see `LICENSE`. `NOTICE` has the libjpeg-turbo licences (IJG, BSD-3-Clause, zlib)
+and the MIT notice of the code that `recon16` is translated from.

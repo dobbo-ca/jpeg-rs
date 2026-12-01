@@ -176,3 +176,20 @@ cost of the mode over the plain scaled decode (single-threaded, then default
 threads): scale 2 is 3.008 against 2.791 ms/MB (+7.8%) and 2.966 against 2.772 (+7.0%); scale 4 is
 11.846 against 11.592 (+2.2%) and 11.778 against 11.532 (+2.1%). The mode is not compared with a full
 decode followed by an average of 2x2 blocks: this crate has no such function, so no class times it.
+
+## 16-bit fixed-point reconstruction
+
+`ab.yml` (dispatch only) runs the bench example of two refs in turns on one hosted runner. `recon16`
+(triangle) against the default decode, RGBA at scale 1, one thread, ns, best of 5 rounds:
+
+| File | x86_64 default | x86_64 recon16 | ratio | arm64 default | arm64 recon16 | ratio |
+|---|---|---|---|---|---|---|
+| svs_420_512x512 | 584901 | 603493 | 1.03 | 1219974 | 1071536 | 0.88 |
+| svs_sparse_420_512x512 | 326214 | 348725 | 1.07 | 1055949 | 898769 | 0.85 |
+| svs_sparse_422_512x512 | 373541 | 401175 | 1.07 | 1128281 | 1002137 | 0.89 |
+| synth_420_227x149 | 146985 | 149673 | 1.02 | 249062 | 220867 | 0.89 |
+| synth_422_227x149 | 188437 | 192956 | 1.02 | 304150 | 270822 | 0.89 |
+| synth_444_227x149 | 333485 | 333790 | 1.00 | 426600 | 379234 | 0.89 |
+
+x86_64 is an AVX-512 runner; the arm64 numbers are from before DC-only blocks were written row by
+row. Clearing the output buffer before the colour step costs under 1%, so it stays.
