@@ -75,7 +75,8 @@ pub(crate) fn idct_block(
     if may_ac {
         idct_dq(simd::tier(), coef, quant, dst, stride);
     } else {
-        put(dst, stride, &idct_dc(coef[0].wrapping_mul(quant[0] as i16)));
+        let rows = idct_dc(coef[0].wrapping_mul(quant[0] as i16));
+        put(dst, stride, |r| [rows[r]; 8]);
     }
 }
 
@@ -86,20 +87,22 @@ pub(crate) fn idct_dq(t: Tier, coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u
         return;
     }
     let c: [i16; 64] = std::array::from_fn(|i| coef[i].wrapping_mul(quant[i] as i16));
-    let out = if c[1..].iter().fold(0, |a, &v| a | v) == 0 {
-        idct_dc(c[0])
+    if c[1..].iter().fold(0, |a, &v| a | v) == 0 {
+        let rows = idct_dc(c[0]);
+        put(dst, stride, |r| [rows[r]; 8]);
     } else {
-        idct(&c)
-    };
-    put(dst, stride, &out);
+        let out = idct(&c);
+        put(dst, stride, |r| out.as_chunks::<8>().0[r]);
+    }
 }
 
-/// The block's rows into `dst`, those that fit.
-fn put(dst: &mut [u8], stride: usize, out: &[u8; 64]) {
-    for (r, row) in out.as_chunks::<8>().0.iter().enumerate() {
+/// The eight rows of a block into `dst`, those that fit.
+#[inline(always)]
+fn put(dst: &mut [u8], stride: usize, row: impl Fn(usize) -> [u8; 8]) {
+    for r in 0..8usize {
         let at = r.saturating_mul(stride);
         if let Some(d) = dst.get_mut(at..at.saturating_add(8)) {
-            d.copy_from_slice(row);
+            d.copy_from_slice(&row(r));
         }
     }
 }
@@ -289,13 +292,12 @@ fn idct(c: &[i16; 64]) -> [u8; 64] {
     out
 }
 
-/// [`idct`] of a block with no AC coefficient. Every column is the same, but not every row: the
-/// rounding terms of rows 1 and 2 leave a 1 in those rows of the row pass.
-fn idct_dc(dc: i16) -> [u8; 64] {
-    let mut x = ROW_ROUND.map(|r| (r >> ROW_SHIFT) as i16);
-    x[0] = sat((dc as i32 * T04[0] as i32 + ROW_ROUND[0]) >> ROW_SHIFT);
-    let col = idct_col(x);
-    std::array::from_fn(|i| col[i / 8])
+/// The value of each row of [`idct`] of a block with no AC coefficient. Every column is the same,
+/// but not every row: the row pass gives `8 dc + 32` in row 0, and the rounding terms of rows 1 and
+/// 2 leave a 1 there, which the column pass adds to the rows as below.
+fn idct_dc(dc: i16) -> [u8; 8] {
+    let x0 = 8 * dc as i32 + 32;
+    [2, 0, 0, -1, -1, 0, 0, 0].map(|k| (((x0 + k) >> COL_SHIFT) + 128).clamp(0, 255) as u8)
 }
 
 // ---- colour conversion ----
@@ -607,7 +609,9 @@ mod tests {
         for dc in i16::MIN..=i16::MAX {
             let mut c = [0i16; 64];
             c[0] = dc;
-            assert_eq!(idct_dc(dc), idct(&c), "{dc}");
+            let rows = idct_dc(dc);
+            let block: [u8; 64] = std::array::from_fn(|i| rows[i / 8]);
+            assert_eq!(block, idct(&c), "{dc}");
         }
     }
 
