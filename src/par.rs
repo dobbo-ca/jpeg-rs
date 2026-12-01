@@ -13,6 +13,7 @@ use crate::Error;
 use crate::scan::Ctx;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 /// The stack of a pool thread. The deepest frame is the scan loop (a few KiB of block scratch)
 /// over the Huffman decode; the tables live in the caller's frame.
@@ -108,6 +109,10 @@ pub(crate) fn stripe_threads(pixels: usize) -> usize {
 pub(crate) struct Gauge {
     live: AtomicUsize,
     peak: AtomicUsize,
+    /// How long the caller of a threaded pass waits for a pool task to take a job before it takes
+    /// one itself: zero, except in a test that asks whether a pass is threaded at all, where the
+    /// answer must not depend on how soon a pool thread wakes.
+    wait: Duration,
 }
 
 impl Gauge {
@@ -115,6 +120,27 @@ impl Gauge {
         Self {
             live: AtomicUsize::new(1),
             peak: AtomicUsize::new(1),
+            wait: Duration::ZERO,
+        }
+    }
+
+    /// A gauge whose passes wait, up to `wait`, for a pool task to take a job.
+    pub(crate) fn joined(wait: Duration) -> Self {
+        Self {
+            wait,
+            ..Self::new()
+        }
+    }
+
+    /// Returns once a pool task has taken a job, or after `wait`. (No deadlock: the tasks' jobs
+    /// never wait for the caller, and a bound ends it.)
+    fn join(&self) {
+        if self.wait.is_zero() {
+            return;
+        }
+        let start = Instant::now();
+        while self.peak() < 2 && start.elapsed() < self.wait {
+            std::thread::yield_now();
         }
     }
 
@@ -181,6 +207,11 @@ pub(crate) fn run<J: Send, T: Send>(
             let work = &work;
             s.spawn(move |_| work(gauge));
         }
+        if let Some(g) = gauge
+            && nw.min(n) > 1
+        {
+            g.join();
+        }
         work(None);
     });
     let mut all = out.into_inner().unwrap_or_else(|e| e.into_inner());
@@ -199,6 +230,33 @@ mod tests {
         let out = run(&pool, Some(&g), 4, (0..40).collect(), |i: usize| i * 2);
         assert_eq!(out, (0..40).map(|i| i * 2).collect::<Vec<_>>());
         assert!(g.peak() >= 1 && g.peak() <= 4);
+    }
+
+    /// A pool whose only thread is busy leaves every job to the caller: the pass is threaded, yet
+    /// the gauge reads 1 (a joined one after its bound). With the thread free, a joined gauge reads 2.
+    #[test]
+    fn a_busy_pool_leaves_the_jobs_to_the_caller() {
+        let pool = ThreadPool::new(1).unwrap();
+        let (free, blocked) = std::sync::mpsc::channel::<()>();
+        pool.0.spawn(move || {
+            let _ = blocked.recv();
+        });
+        // The pass waits for its task, which is queued behind the busy thread, so the last job
+        // frees the thread: the queue is empty by then.
+        let free = Mutex::new(Some(free));
+        let peak = |wait| {
+            let g = Gauge::joined(wait);
+            let out = run(&pool, Some(&g), 2, (0..8).collect(), |i: usize| {
+                if i == 7 {
+                    drop(lock(&free).take());
+                }
+                i
+            });
+            assert_eq!(out, (0..8).collect::<Vec<_>>());
+            g.peak()
+        };
+        assert_eq!(peak(Duration::from_millis(1)), 1);
+        assert_eq!(peak(Duration::from_secs(60)), 2);
     }
 
     #[test]

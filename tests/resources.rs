@@ -381,16 +381,14 @@ fn peaks_stay_under_max_alloc_and_max_threads() {
     }
     // With room to spare, a restart stream does use its threads.
     let b = read("jpg/strip_rst.jpg");
-    // A pool task that wakes after the caller took every job is not a worker the call used, so
-    // allow a few tries.
-    let mut best = 0;
-    for _ in 0..30 {
-        let (r, _, p) = measured(&b, Format::Rgba, 2, 1 << 30);
-        assert!(r.is_ok());
-        best = best.max(p.threads_peak);
-        if best == 2 {
-            break;
-        }
-    }
-    assert_eq!(best, 2);
+    // The joined probe waits for a pool thread to take part, however soon one wakes.
+    let l = Limits {
+        max_alloc: 1 << 30,
+        max_threads: 2,
+        ..Limits::default()
+    };
+    let o = opts(Format::Rgba, 1);
+    let (r, p) = jpeg::decode_probe_joined(&b, &o, &l, &AtomicBool::new(false), true);
+    assert!(r.is_ok());
+    assert_eq!(p.threads_peak, 2);
 }

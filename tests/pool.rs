@@ -15,22 +15,13 @@ fn limits(max_threads: usize) -> Limits {
     }
 }
 
-/// The most workers of a decode in up to 30 tries (a pool task that wakes after the caller took
-/// every job is not a worker the call used).
+/// The most workers of a decode (the joined probe waits for a pool thread to take part, so this
+/// does not depend on how soon one wakes).
 fn peak(b: &[u8], o: &DecodeOptions, t: usize) -> usize {
     let cancel = AtomicBool::new(false);
-    let mut best = 1;
-    for _ in 0..30 {
-        best = best.max(
-            jpeg::decode_probe(b, o, &limits(t), &cancel, true)
-                .1
-                .threads_peak,
-        );
-        if best > 1 {
-            break;
-        }
-    }
-    best
+    jpeg::decode_probe_joined(b, o, &limits(t), &cancel, true)
+        .1
+        .threads_peak
 }
 
 #[test]

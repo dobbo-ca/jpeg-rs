@@ -216,8 +216,37 @@ pub fn decode_probe(
     cancel: &AtomicBool,
     uncapped: bool,
 ) -> (Result<Decoded, Error>, Probe) {
+    probe(src, o, limits, cancel, uncapped, &Gauge::new())
+}
+
+/// [`decode_probe`] for a test that asks whether the decode is threaded: the caller of the first
+/// threaded pass waits until a pool thread has taken a job (a minute at most), so the peak is over
+/// 1 exactly when a pass was cut for more than one worker, however busy the host is.
+///
+/// # Errors
+///
+/// Those of [`decode_probe`].
+#[doc(hidden)]
+pub fn decode_probe_joined(
+    src: &[u8],
+    o: &DecodeOptions,
+    limits: &Limits,
+    cancel: &AtomicBool,
+    uncapped: bool,
+) -> (Result<Decoded, Error>, Probe) {
+    let gauge = Gauge::joined(std::time::Duration::from_secs(60));
+    probe(src, o, limits, cancel, uncapped, &gauge)
+}
+
+fn probe(
+    src: &[u8],
+    o: &DecodeOptions,
+    limits: &Limits,
+    cancel: &AtomicBool,
+    uncapped: bool,
+    gauge: &Gauge,
+) -> (Result<Decoded, Error>, Probe) {
     let ledger = Ledger::new(limits);
-    let gauge = Gauge::new();
     let r = decode_with(
         src,
         o,
@@ -227,7 +256,7 @@ pub fn decode_probe(
         None,
         uncapped,
         &ledger,
-        &gauge,
+        gauge,
         &mut Scratch::default(),
     );
     let probe = Probe {

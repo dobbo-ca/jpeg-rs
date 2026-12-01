@@ -109,7 +109,7 @@ pub use coef::{
 };
 pub use decoder::{
     ColorModel, Config, DecodeOptions, Decoded, Decoder, Format, Probe, Recon, RgbaWindow,
-    ToRgbaHook, decode, decode_config, decode_into_rgba, decode_probe,
+    ToRgbaHook, decode, decode_config, decode_into_rgba, decode_probe, decode_probe_joined,
 };
 pub use encoder::{EncodeImage, EncodeOptions, Encoder, encode, encode_to};
 pub use error::Error;
