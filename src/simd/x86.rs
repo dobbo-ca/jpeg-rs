@@ -5,7 +5,8 @@
 //! them into an array reference (`super::arr`) and pass that to `mem`, where the one unaligned
 //! load or store is. A wrong length panics instead of reading past the slice; the dispatchers
 //! check lengths first and never reach that. `dispatch` calls the kernels, one safe function
-//! each, which takes the proof that the features were detected.
+//! each, which takes the proof that the features were detected. The `idct16` kernel is a translation
+//! of third-party code: see NOTICE for the origin and licence.
 use crate::dct::Block;
 use crate::encoder::{BitWriter, HuffCode, Quant, ZZ_PERM, code_block, prep_coef, zigzag_mask};
 use crate::huff::{BitReader, DerivedTable};
