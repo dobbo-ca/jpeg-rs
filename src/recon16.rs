@@ -6,6 +6,7 @@
 use crate::decoder::Recon;
 use crate::image::{Rgba, Subsample, YCbCr};
 use crate::sample::{h2v1_row_with, h2v2_row_with};
+use crate::scan::{Idct, IdctHook};
 use crate::simd::{self, Tier};
 
 /// How [`recon16`] upsamples the chroma of 4:2:2 and 4:2:0. 4:4:4 needs no upsampling, and every
@@ -52,6 +53,32 @@ fn idct_hook(dst: &mut [u8], stride: usize, coef: &[i32; 64]) {
     idct_dq(simd::tier(), &c, &[1; 64], dst, stride);
 }
 
+/// How the decoder runs the hook `h`: this module's own is called without copying the
+/// coefficients ([`idct_block`]). Any other function, and this one if its address does not compare
+/// equal, is called as a hook, with the same output.
+pub(crate) fn idct_of(h: IdctHook) -> Idct {
+    if std::ptr::fn_addr_eq(h, idct_hook as IdctHook) {
+        Idct::Recon16
+    } else {
+        Idct::Hook(h)
+    }
+}
+
+/// [`idct_dq`] in the detected tier. `may_ac` false means `coef` has no AC coefficient.
+pub(crate) fn idct_block(
+    coef: &[i16; 64],
+    may_ac: bool,
+    quant: &[u16; 64],
+    dst: &mut [u8],
+    stride: usize,
+) {
+    if may_ac {
+        idct_dq(simd::tier(), coef, quant, dst, stride);
+    } else {
+        put(dst, stride, &idct_dc(coef[0].wrapping_mul(quant[0] as i16)));
+    }
+}
+
 /// The inverse DCT of the low 16 bits of `coef * quant`, in tier `t`. Rows that `dst` has no room
 /// for are left out.
 pub(crate) fn idct_dq(t: Tier, coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u8], stride: usize) {
@@ -64,6 +91,11 @@ pub(crate) fn idct_dq(t: Tier, coef: &[i16; 64], quant: &[u16; 64], dst: &mut [u
     } else {
         idct(&c)
     };
+    put(dst, stride, &out);
+}
+
+/// The block's rows into `dst`, those that fit.
+fn put(dst: &mut [u8], stride: usize, out: &[u8; 64]) {
     for (r, row) in out.as_chunks::<8>().0.iter().enumerate() {
         let at = r.saturating_mul(stride);
         if let Some(d) = dst.get_mut(at..at.saturating_add(8)) {

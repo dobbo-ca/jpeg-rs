@@ -6,6 +6,7 @@ use crate::dct::{Block, dequantize, idct_bs};
 use crate::huff::{BitReader, DerivedTable, huff_extend};
 use crate::limits::check;
 use crate::marker::{Frame, MARKER_EOI};
+use crate::recon16;
 use crate::scan::{
     Ctx, Idct, MAX_MCU_BLOCKS, NATURAL_ORDER_FAST, Plane, ScanResult, downsampled_dims,
     fill_padding, latch_quant, max_sampling, next_marker, process_restart,
@@ -653,6 +654,7 @@ pub(crate) fn idct_row(
                 }
                 h(dst, stride, &deq);
             }
+            Idct::Recon16 => recon16::idct_block(&ws, true, &v.quant, dst, stride),
             Idct::Default => idct_bs(bs, &ws, true, &v.quant, dst, stride),
         }
     }

@@ -9,6 +9,7 @@ use crate::huff::{BitReader, COMB_BITS, DerivedTable, huff_extend};
 use crate::limits::{Ledger, check};
 use crate::marker::{Frame, MARKER_EOI, ZIGZAG_TO_NATURAL};
 use crate::par::{self, Gauge, ThreadPool};
+use crate::recon16;
 use crate::simd;
 use std::sync::atomic::AtomicBool;
 
@@ -54,6 +55,8 @@ pub type IdctHook = fn(dst: &mut [u8], stride: usize, coef: &[i32; 64]);
 pub(crate) enum Idct {
     Default,
     Hook(IdctHook),
+    /// [`recon16`]'s hook, called without the copy of the coefficients.
+    Recon16,
 }
 
 /// One frame component's output, padded to a whole number of MCUs. Each block is transformed
@@ -363,7 +366,7 @@ fn decode_scan_inner(
     }
     // A region decode leaves the MCUs outside its columns untouched, and a hook may not write
     // every byte of its block: those buffers start zeroed.
-    let zero = band.is_some() || planes.iter().any(|p| !matches!(p.idct, Idct::Default));
+    let zero = band.is_some() || planes.iter().any(|p| matches!(p.idct, Idct::Hook(_)));
     if let Err(e) = prepare_planes(cx, f, planes, hmax, vmax, first, last, multi, zero) {
         return ScanResult::fail(false, e);
     }
@@ -688,7 +691,7 @@ impl<'f> Scan<'f> {
                 .meta
                 .iter()
                 .take(f.ncomp)
-                .all(|m| !m.coef && matches!(m.idct, Idct::Default) && (m.skip || m.bs == 8))
+                .all(|m| !m.coef && !matches!(m.idct, Idct::Hook(_)) && (m.skip || m.bs == 8))
     }
 
     /// Decodes the scan from `r` (positioned at its first entropy byte by the caller), writing
@@ -1032,6 +1035,9 @@ fn idct_mcu(
                     deq[j] = dequantize(c, m.quant[j]) as i32;
                 }
                 h(dst, m.stride, &deq);
+            }
+            Idct::Recon16 => {
+                recon16::idct_block(&mcu[i], has_ac[i] || multi, &m.quant, dst, m.stride)
             }
             Idct::Default => idct_bs(m.bs, &mcu[i], has_ac[i] || multi, &m.quant, dst, m.stride),
         }
