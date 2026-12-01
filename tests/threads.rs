@@ -25,18 +25,12 @@ fn run(b: &[u8], o: &DecodeOptions, t: usize) -> (Result<Decoded, Error>, Probe)
     jpeg::decode_probe(b, o, &limits(t), &go(), true)
 }
 
-/// The most workers a decode of `b` used in up to 30 tries: a pool task that wakes after the
-/// caller has taken every job is not a worker the call used, so one try can read 1 on a busy host.
+/// The most workers a decode of `b` used. The joined probe waits for a pool thread to take part, so
+/// this is over 1 when the decode is threaded and 1 when it is not, however busy the host (and the
+/// shared pool, which the other tests of this binary use) is.
 fn peak_of(b: &[u8], o: &DecodeOptions, t: usize, uncapped: bool) -> usize {
-    let mut best = 1;
-    for _ in 0..30 {
-        let p = jpeg::decode_probe(b, o, &limits(t), &go(), uncapped).1;
-        best = best.max(p.threads_peak);
-        if best > 1 {
-            break;
-        }
-    }
-    best
+    let p = jpeg::decode_probe_joined(b, o, &limits(t), &go(), uncapped).1;
+    p.threads_peak
 }
 
 /// The jpg, truncated and subsample fixtures: (name, bytes).
