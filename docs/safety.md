@@ -13,7 +13,7 @@ hand each worker its own `split_at_mut` slice of the planes and use no `unsafe`.
 | islow IDCT 8x8 (`dct::idct8`) | `idct8AVX2Asm`, `idct8NEON` | equals scalar for every block; see below |
 | reduced 4x4 IDCT (`dct::idct4`, scale 2) | `idct4AVX2Asm`, `idct4NEONAsm` | equals scalar for every block; see below |
 | recon16 IDCT (`recon16::idct_dq`) | none | equals scalar for every block |
-| recon16 YCbCr to RGBA row (`recon16::color_row_with`) | none | equals scalar for all 2^24 inputs |
+| recon16 YCbCr to RGBA row (`recon16::color_row_with`) | none | equals scalar for all 2^24 inputs (x86_64 with AVX-512: 32 pixels a step) |
 | YCbCr to RGBA row | `colorRow*` | equals scalar for all 2^24 inputs (x86_64 with AVX-512: 32 pixels a step) |
 | h2v1 and h2v2 fancy upsample rows | `h2v1FancyRow*`, `h2v2FancyRow*` | equals scalar (x86_64 with AVX-512: 64 and 32 columns a step) |
 | encoder FDCT and quantize (`fdct_quant_rows`) | `fdctQuantAsm`, `fdctQuantPairAsm` | equals scalar (encoder output stays byte-identical); on x86_64 with AVX-512 (F, BW) two blocks that share a table go through one wide kernel (4:2:0 MCUs) |

@@ -241,3 +241,17 @@ pub(in crate::simd) fn color16_row(
     // SAFETY: `Detected` is built only by `hardware_tier` after detecting AVX2, the kernel's feature.
     unsafe { super::color16_row(dst, y, cb, cr) }
 }
+
+#[inline]
+pub(in crate::simd) fn color16_row_512(
+    _: Detected,
+    _: Avx512,
+    dst: &mut [u8],
+    y: &[u8],
+    cb: &[u8],
+    cr: &[u8],
+) -> usize {
+    // SAFETY: `Detected` proves AVX2 (`hardware_tier`) and `Avx512` AVX-512 F and BW (`avx512`
+    // after `has_avx512`), the kernel's features.
+    unsafe { super::color16_row_512(dst, y, cb, cr) }
+}

@@ -540,7 +540,7 @@ fn color_row(dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) -> usize {
     n
 }
 
-/// `floor((x * K + F) / 2^14) + y` of sixteen samples `x` in 0..=255, in 16-bit lanes, with `K` a
+/// `floor((x * K + F) / 2^14)` of sixteen samples `x` in 0..=255, in 16-bit lanes, with `K` a
 /// 14-bit coefficient and `F` in 0..2^14: the product times 4 has its whole part in the high word,
 /// and the low word plus `4 F` carries into it when the word is at least `2^16 - 4 F`.
 #[inline]
@@ -554,26 +554,85 @@ fn mul14<const K: i16, const CARRY: u16>(x: V) -> V {
     _mm256_sub_epi16(_mm256_mulhi_epi16(x4, k), mask)
 }
 
+/// [`mul14`] in 512-bit lanes.
+#[inline]
+#[target_feature(enable = "avx512f,avx512bw")]
+fn mul14_512<const K: i16, const CARRY: u16>(x: Z) -> Z {
+    let k = _mm512_set1_epi16(K);
+    let x4 = _mm512_slli_epi16::<2>(x);
+    let low = _mm512_mullo_epi16(x4, k);
+    let carry = _mm512_cmpge_epu16_mask(low, _mm512_set1_epi16(CARRY as i16));
+    let high = _mm512_mulhi_epi16(x4, k);
+    _mm512_mask_add_epi16(high, carry, high, _mm512_set1_epi16(1))
+}
+
+/// A colour offset of recon16 with its rounding, as whole levels and the `CARRY` of [`mul14`].
+const fn split14(off: i32) -> (i16, u16) {
+    let v = off + recon16::HALF;
+    let frac = v.rem_euclid(1 << 14);
+    (v.div_euclid(1 << 14) as i16, (65536 - 4 * frac) as u16)
+}
+const R14: (i16, u16) = split14(recon16::OFF_R);
+const B14: (i16, u16) = split14(recon16::OFF_B);
+const CR_R14: i16 = recon16::CR_R as i16;
+const CB_B14: i16 = recon16::CB_B as i16;
+
+/// [`color16_row`] with 32 pixels to a register, op for op, stored as [`color_row_512`]. The 16
+/// pixels left under 32 go to [`color16_row`]; returns `y.len() & !15` too.
+#[target_feature(enable = "avx2,avx512f,avx512bw")]
+fn color16_row_512(dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) -> usize {
+    let n = y.len() & !15;
+    let c_g = word_pair512(recon16::CB_G, recon16::CR_G);
+    let o_g = _mm512_set1_epi32(recon16::OFF_G + recon16::HALF);
+    let o_r = _mm512_set1_epi16(R14.0);
+    let o_b = _mm512_set1_epi16(B14.0);
+    let c255 = _mm512_set1_epi16(255);
+    let zip = lane512(_mm_setr_epi8(
+        0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15,
+    ));
+    let pidx_lo = _mm512_setr_epi64(0, 1, 8, 9, 2, 3, 10, 11);
+    let pidx_hi = _mm512_setr_epi64(4, 5, 12, 13, 6, 7, 14, 15);
+    let mut i = 0;
+    while i + 32 <= n {
+        let yy = _mm512_cvtepu8_epi16(ld32(y, i));
+        let xb = _mm512_cvtepu8_epi16(ld32(cb, i));
+        let xr = _mm512_cvtepu8_epi16(ld32(cr, i));
+        let r = mul14_512::<CR_R14, { R14.1 }>(xr);
+        let r = _mm512_add_epi16(r, _mm512_add_epi16(yy, o_r));
+        let b = mul14_512::<CB_B14, { B14.1 }>(xb);
+        let b = _mm512_add_epi16(b, _mm512_add_epi16(yy, o_b));
+        let gl = _mm512_madd_epi16(_mm512_unpacklo_epi16(xb, xr), c_g);
+        let gh = _mm512_madd_epi16(_mm512_unpackhi_epi16(xb, xr), c_g);
+        let g = _mm512_packs_epi32(
+            _mm512_srai_epi32::<14>(_mm512_add_epi32(gl, o_g)),
+            _mm512_srai_epi32::<14>(_mm512_add_epi32(gh, o_g)),
+        );
+        let g = _mm512_add_epi16(g, yy);
+        let rg = _mm512_shuffle_epi8(_mm512_packus_epi16(r, g), zip);
+        let ba = _mm512_shuffle_epi8(_mm512_packus_epi16(b, c255), zip);
+        let p0 = _mm512_unpacklo_epi16(rg, ba);
+        let p1 = _mm512_unpackhi_epi16(rg, ba);
+        st64(dst, 4 * i, _mm512_permutex2var_epi64(p0, pidx_lo, p1));
+        st64(dst, 4 * i + 64, _mm512_permutex2var_epi64(p0, pidx_hi, p1));
+        i += 32;
+    }
+    if i < n {
+        color16_row(&mut dst[4 * i..], &y[i..], &cb[i..], &cr[i..]);
+    }
+    n
+}
+
 /// `recon16::color_row` over the first `y.len() & !15` pixels, 16 a step. Each offset with its
 /// rounding is a whole number of levels plus a fraction: R `-179 + 721 / 2^14`, B `-227 + 11207 /
 /// 2^14`; Y adds whole levels. The sums are in -227..=480, so the unsigned pack clamps.
 #[target_feature(enable = "avx2")]
 fn color16_row(dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) -> usize {
-    const fn split(off: i32) -> (i16, u16) {
-        let v = off + recon16::HALF;
-        let frac = v.rem_euclid(1 << 14);
-        (v.div_euclid(1 << 14) as i16, (65536 - 4 * frac) as u16)
-    }
-    const R: (i16, u16) = split(recon16::OFF_R);
-    const B: (i16, u16) = split(recon16::OFF_B);
-    const CR_R: i16 = recon16::CR_R as i16;
-    const CB_B: i16 = recon16::CB_B as i16;
     let n = y.len() & !15;
     // The word pair [CB_G, CR_G] (low word first) in every dword.
     let c_g = splat(recon16::CR_G << 16 | (recon16::CB_G & 0xffff));
     let o_g = splat(recon16::OFF_G + recon16::HALF);
-    let o_r = _mm256_set1_epi16(R.0);
-    let o_b = _mm256_set1_epi16(B.0);
+    let o_r = _mm256_set1_epi16(R14.0);
+    let o_b = _mm256_set1_epi16(B14.0);
     let c255 = _mm256_set1_epi16(255);
     let zip = _mm256_setr_epi8(
         0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15, 0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5,
@@ -584,8 +643,10 @@ fn color16_row(dst: &mut [u8], y: &[u8], cb: &[u8], cr: &[u8]) -> usize {
         let yy = _mm256_cvtepu8_epi16(ld16(y, i));
         let xb = _mm256_cvtepu8_epi16(ld16(cb, i));
         let xr = _mm256_cvtepu8_epi16(ld16(cr, i));
-        let r = _mm256_add_epi16(mul14::<CR_R, { R.1 }>(xr), _mm256_add_epi16(yy, o_r));
-        let b = _mm256_add_epi16(mul14::<CB_B, { B.1 }>(xb), _mm256_add_epi16(yy, o_b));
+        let r = mul14::<CR_R14, { R14.1 }>(xr);
+        let r = _mm256_add_epi16(r, _mm256_add_epi16(yy, o_r));
+        let b = mul14::<CB_B14, { B14.1 }>(xb);
+        let b = _mm256_add_epi16(b, _mm256_add_epi16(yy, o_b));
         let gl = _mm256_madd_epi16(_mm256_unpacklo_epi16(xb, xr), c_g);
         let gh = _mm256_madd_epi16(_mm256_unpackhi_epi16(xb, xr), c_g);
         let g = _mm256_add_epi16(
