@@ -80,10 +80,10 @@ RUN --mount=type=cache,id=jpeg-fuzz-target,target=/src/tests/fuzz/target \
 FROM src AS arm64
 RUN --mount=type=cache,id=jpeg-target,target=/src/target \
     find src examples tests -type f -exec touch {} + \
-    && cargo test --locked --release --lib --test fancy --test golden --test encode --test coefficients --test region \
+    && cargo test --locked --release --lib --test fancy --test golden --test encode --test coefficients --test region --test recon16 \
     && cargo test --locked --release --lib -- --nocapture tier_is_detected_or_forced
 RUN --mount=type=cache,id=jpeg-target,target=/src/target \
-    find src examples tests -name '*.rs' -exec touch {} + && JPEG_SIMD=scalar cargo test --locked --release --lib --test fancy --test golden --test encode --test coefficients --test region
+    find src examples tests -name '*.rs' -exec touch {} + && JPEG_SIMD=scalar cargo test --locked --release --lib --test fancy --test golden --test encode --test coefficients --test region --test recon16
 
 # Go parity: the Go oracle writes the inputs and runs its operations on them; the Rust example runs
 # the same operations on the same inputs; the two output trees must be equal (docs/parity.md).
@@ -165,7 +165,7 @@ COPY --from=src /src/tests/data tests/data
 RUN cargo +nightly fuzz build --fuzz-dir tests/fuzz
 RUN mkdir -p /seeds/decode \
     && for f in $(find tests/data/jpg tests/data/truncated tests/data/subsample -name '*.jpg' -size -64k); do { printf '\0\0\0\0'; cat "$f"; } > "/seeds/decode/$(basename "$f")"; done \
-    && for t in decode_config coefficients row_reader pyramid; do cp -r /seeds/decode /seeds/$t; done \
+    && for t in decode_config coefficients row_reader pyramid recon16; do cp -r /seeds/decode /seeds/$t; done \
     && mkdir -p /seeds/decoder_reuse \
     && for f in $(find tests/data/jpg tests/data/truncated tests/data/subsample -name '*.jpg' -size -32k); do n=$(stat -c %s "$f"); { printf '\0\0\3\0\0'; printf "$(printf '\\%03o\\%03o' $((n / 256)) $((n % 256)))"; printf '\0\0\0\0\0\0'; cat "$f" "$f"; } > "/seeds/decoder_reuse/$(basename "$f")"; done \
     && mkdir -p /seeds/ledger \

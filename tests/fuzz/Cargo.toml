@@ -153,3 +153,10 @@ path = "fuzz_targets/simd_huff.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "recon16"
+path = "fuzz_targets/recon16.rs"
+test = false
+doc = false
+bench = false

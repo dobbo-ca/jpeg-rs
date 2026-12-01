@@ -1,0 +1,44 @@
+name: ab
+# Dev tool, not a check: the bench example of this ref (head) against another one (base), built and
+# run in turns on one runner. `base` is a branch, tag or full SHA.
+on:
+  workflow_dispatch:
+    inputs:
+      base: { description: 'Branch, tag or full SHA', default: main }
+      filter: { description: 'Only classes/files that contain this', default: dec-recon16 }
+      ms: { description: 'Time per operation and round', default: '60' }
+      arch: { type: choice, options: [x64, arm64], default: x64 }
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  ab:
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    env:
+      BASE: ${{ inputs.base }}
+      FILTER: ${{ inputs.filter }}
+      MS: ${{ inputs.ms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { lfs: true, persist-credentials: false, path: head }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ inputs.base }}', lfs: false, persist-credentials: false, path: base }
+      - run: |
+          for s in base head; do (cd $s && cargo build --locked --release --example bench); done
+          grep -m1 'model name' /proc/cpuinfo || true
+          grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx2|avx512(f|bw))$' | tr '\n' ' ' || true
+          for i in 1 2 3 4 5; do
+            for s in base head; do
+              $s/target/release/examples/bench head/tests/data "$MS" "$FILTER" 1 > $s.$i.tsv
+            done
+          done
+          { echo "### $FILTER: $BASE against $(git -C head rev-parse --short HEAD), ns, best of 5 rounds"; echo
+            echo '| class/file | base | head | head/base |'; echo '|---|---|---|---|'
+            awk -F'\t' '
+              { k = $1; if (FILENAME ~ /^base/) { if (!(k in b) || $3 < b[k]) b[k] = $3 } else if (!(k in h) || $3 < h[k]) h[k] = $3 }
+              END { for (k in h) if (k in b) { printf "| %s | %d | %d | %.4f |\n", k, b[k], h[k], h[k] / b[k]; sb += b[k]; sh += h[k]; l += log(h[k] / b[k]); n++ }
+                    if (n) printf "| total | %d | %d | %.4f |\n| geometric mean |  |  | %.4f |\n", sb, sh, sh / sb, exp(l / n) }' base.*.tsv head.*.tsv | sort
+          } | tee -a "$GITHUB_STEP_SUMMARY"

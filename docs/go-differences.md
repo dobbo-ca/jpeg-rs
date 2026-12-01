@@ -80,3 +80,4 @@ there is no image.
 
 `Recon` replaces the IDCT (`IdctHook`) and the colour step (`ToRgbaHook`) with the caller's own
 functions, at `Format::Rgba`, scale 1 and no region; any other use is `Error::Unsupported`.
+`recon16` is a ready-made one, with no Go counterpart ([usage.md](usage.md), [decisions.md](decisions.md)).

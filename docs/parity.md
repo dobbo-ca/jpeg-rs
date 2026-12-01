@@ -181,3 +181,29 @@ class and the ratio, and per file the worst ratios and the big inputs (stderr). 
 runs one operation under callgrind (the `profile` workflow reads `tests/parity/profile.txt`). Both
 benches also run a generated input after the files, `gen_smooth_gray_1536x64` (a gray ramp, quality 95,
 encoded by each side), and print its length and md5 on stderr; the two lines must show the same stream.
+
+## 16-bit fixed-point reconstruction
+
+`recon16` is not part of the Go parity. Its oracle is the C code it is translated from, as vectors
+(`tests/data/recon16`, made once; CI does not build the C code). `src/recon16.rs` compares, on every
+SIMD tier:
+
+| Step | Oracle | Cases |
+|---|---|---|
+| IDCT | the C function, byte for byte | 8 classes of 65536 blocks: every DC value, single coefficients, saturation, sparse, dense, products that wrap 16 bits, zero rows, decaying; with and without the DC-only shortcut |
+| H2V1 and H2V2 triangle rows | the C functions, byte for byte | 1616 rows each, 2 to 96 and up to 257 samples wide |
+| Whole-image upsampling | the definition per pixel, over the padded planes | every ratio, widths 1 to 35 and around each 1024 pixel step, odd and even heights |
+| Colour | the formula in exact integer arithmetic | all 65536 chroma pairs |
+
+**Colour.** The fixed-point constants are the formula's times 2^14, rounded. No difference from the
+formula, rounded to nearest (a half goes up), is over 1 level. Of 65536 chroma pairs R differs for 256
+(`Cr` = 179), G for COUNT_G and B for 512 (`Cb` = 3 and 253, where the formula is exactly a half).
+
+**Against the default triangle.** The weights and the rounding are the default decode's (libjpeg's
+`fancy upsampling`). The output differs in three places, and the test `triangle_against_the_default`
+shows that there are no others:
+
+- the last column, for an even width with block padding beside it, and the last row (4:2:0) for an
+  even height with padding below: the default repeats the last real chroma sample, `recon16` reads the
+  padding;
+- chroma 1 or 2 samples wide: the default replicates, `recon16` still filters.

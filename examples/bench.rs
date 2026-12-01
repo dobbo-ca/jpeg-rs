@@ -5,8 +5,8 @@
 //! generated input `gen_smooth_gray_1536x64` runs after the files. See `tests/parity/bench.sh`.
 
 use jpeg::{
-    DecodeOptions, EncodeImage, EncodeOptions, Format, Gray, Image, Limits, Rect, RgbaWindow,
-    RowReader,
+    DecodeOptions, EncodeImage, EncodeOptions, Format, Gray, Image, Limits, Recon, Recon16Chroma,
+    Rect, RgbaWindow, RowReader, recon16,
 };
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
@@ -156,17 +156,22 @@ fn main() -> io::Result<()> {
         };
         // One Decoder per class and file, as Go's bench holds one `jpeg.Decoder`: both sides
         // reuse their planes and output, and neither copies.
-        for (class, f, scale, pyramid) in [
-            ("dec-rgba", Format::Rgba, 1u8, false),
-            ("dec-ycc", Format::YCbCr, 1, false),
-            ("dec-gray", Format::Gray, 1, false),
-            ("dec-rgba2", Format::Rgba, 2, false),
-            ("dec-rgba4", Format::Rgba, 4, false),
-            ("dec-rgba8", Format::Rgba, 8, false),
+        let tri = recon16(Recon16Chroma::Triangle);
+        let near = recon16(Recon16Chroma::Nearest);
+        for (class, f, scale, pyramid, recon) in [
+            ("dec-rgba", Format::Rgba, 1u8, false, Recon::default()),
+            ("dec-ycc", Format::YCbCr, 1, false, Recon::default()),
+            ("dec-gray", Format::Gray, 1, false, Recon::default()),
+            ("dec-rgba2", Format::Rgba, 2, false, Recon::default()),
+            ("dec-rgba4", Format::Rgba, 4, false, Recon::default()),
+            ("dec-rgba8", Format::Rgba, 8, false, Recon::default()),
             // No Go counterpart (bench.sh prints them as Rust-only rows): scales 2 and 4 in the
             // pyramid mode (DecodeOptions::pyramid).
-            ("dec-rgba2-pyr", Format::Rgba, 2, true),
-            ("dec-rgba4-pyr", Format::Rgba, 4, true),
+            ("dec-rgba2-pyr", Format::Rgba, 2, true, Recon::default()),
+            ("dec-rgba4-pyr", Format::Rgba, 4, true, Recon::default()),
+            // No Go counterpart either: the recon16 hooks (the ab workflow times them).
+            ("dec-recon16", Format::Rgba, 1, false, tri),
+            ("dec-recon16-near", Format::Rgba, 1, false, near),
         ] {
             if !want(class) {
                 continue;
@@ -175,6 +180,7 @@ fn main() -> io::Result<()> {
                 format: f,
                 scale,
                 pyramid,
+                recon,
                 ..Default::default()
             };
             let mut dec = jpeg::Decoder::new();

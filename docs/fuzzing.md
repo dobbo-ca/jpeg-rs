@@ -19,3 +19,6 @@ workflow `fuzz.yml` (weekly and `workflow_dispatch`, `max_total_time` per target
 -malloc_limit_mb=512`) runs each target, the decode, decoder_reuse, row reader, pyramid and encode targets also with
 `JPEG_SIMD=scalar`, and the `simd_*` targets also run natively on an arm64 runner, with ASan (the
 corpus is cached between runs, per architecture).
+`recon16` decodes any stream with the `recon16` hooks (same error and bounds as the default decode,
+every pixel written) and calls the hooks directly with any rect, stride and buffer length.
+`fuzz-one.yml` (dispatch only) runs one target on one architecture.
