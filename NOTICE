@@ -118,7 +118,7 @@ freely, subject to the following restrictions:
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 
-src/recon16.rs is a translation to Rust of third-party C code, changed from the original, under the
+src/recon16.rs and the idct16 kernels of src/simd/ are a translation to Rust of third-party C code, changed from the original, under the
 MIT License. The copyright line and the permission notice of that code, as they stand in its files:
 
 --- 16-bit fixed-point reconstruction ---

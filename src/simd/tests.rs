@@ -361,6 +361,46 @@ fn idct4_tiers_match_scalar() {
 }
 
 #[test]
+fn idct16_matches_scalar() {
+    let mut rng = Rng(0x16d1_c716_9e37_79b9);
+    for t in tiers() {
+        for i in 0..40_000 {
+            let mut coef = [0i16; 64];
+            let mut quant = [1u16; 64];
+            match i % 4 {
+                0 => {
+                    coef.iter_mut().for_each(|c| *c = rng.next() as i16);
+                    quant.iter_mut().for_each(|q| *q = rng.next() as u16);
+                }
+                1 => {
+                    for _ in 0..rng.below(6) {
+                        coef[rng.below(64) as usize] = rng.next() as i16 >> rng.below(12);
+                    }
+                    quant = [1 + rng.below(64) as u16; 64];
+                }
+                // One AC coefficient of 1, at every position: never taken for a DC-only block; and
+                // one whose product wraps to 0, which is one.
+                2 => {
+                    coef[0] = rng.next() as i16;
+                    coef[(i / 4) % 64] = 1;
+                }
+                _ => {
+                    coef[0] = rng.next() as i16;
+                    coef[1 + (i / 4) % 63] = 256;
+                    quant = [256; 64];
+                }
+            }
+            let stride = 8 + rng.below(24) as usize;
+            let mut want = vec![0x55u8; 7 * stride + 8];
+            let mut got = want.clone();
+            crate::recon16::idct_dq(Tier::Scalar, &coef, &quant, &mut want, stride);
+            crate::recon16::idct_dq(t, &coef, &quant, &mut got, stride);
+            assert_eq!(got, want, "block {i}");
+        }
+    }
+}
+
+#[test]
 fn idct4_matches_scalar() {
     let mut rng = Rng(0x0d17_c4c4_9e37_79b9);
     for t in tiers() {

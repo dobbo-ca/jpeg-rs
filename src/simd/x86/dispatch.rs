@@ -217,3 +217,15 @@ pub(in crate::simd) fn fdct_quant_pair(
     // after `has_avx512`), the kernel's features.
     unsafe { super::fdct_quant_pair(a, b, quant, ca, cb) }
 }
+
+#[inline]
+pub(in crate::simd) fn idct16(
+    _: Detected,
+    coef: &[i16; 64],
+    quant: &[u16; 64],
+    dst: &mut [u8],
+    stride: usize,
+) -> bool {
+    // SAFETY: `Detected` is built only by `hardware_tier` after detecting AVX2, the kernel's feature.
+    unsafe { super::idct16(coef, quant, dst, stride) }
+}

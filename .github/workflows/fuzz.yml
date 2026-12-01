@@ -33,6 +33,7 @@ jobs:
           - { arch: x64, target: row_reader, simd: default }
           - { arch: x64, target: pyramid, simd: default }
           - { arch: x64, target: recon16, simd: default }
+          - { arch: x64, target: simd_idct16, simd: default }
           - { arch: x64, target: encode, simd: default }
           - { arch: x64, target: encoder_reuse, simd: default }
           - { arch: x64, target: ledger, simd: default }
@@ -61,6 +62,7 @@ jobs:
           - { arch: arm64, target: simd_rgb2ycc, simd: default }
           - { arch: arm64, target: simd_downsample, simd: default }
           - { arch: arm64, target: recon16, simd: default }
+          - { arch: arm64, target: simd_idct16, simd: default }
     timeout-minutes: 60
     env:
       MAX_TOTAL_TIME: ${{ inputs.max_total_time || '600' }}
