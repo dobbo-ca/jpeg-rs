@@ -94,7 +94,7 @@ fn restart_streams_use_threads() {
                 assert!(p.threads_peak <= t, "{name} {format:?} threads {t}");
                 let peak = peak_of(&b, &o, t, true);
                 assert!(
-                    peak > 1 && peak <= t,
+                    (peak > 1) == cfg!(feature = "rayon") && peak <= t,
                     "{name} {format:?} threads {t}: peak {peak}"
                 );
             }
@@ -120,7 +120,7 @@ fn small_frames_use_some_workers_by_default() {
     let b = read("jpg/ndpi_wide_4096x32.jpg");
     let o = opts(Format::Gray, 1);
     let peak = peak_of(&b, &o, 8, false);
-    assert!((2..=8).contains(&peak), "{peak}");
+    assert!((peak > 1) == cfg!(feature = "rayon") && peak <= 8, "{peak}");
     assert_eq!(
         jpeg::decode_probe(&b, &o, &limits(8), &go(), false).0,
         run(&b, &o, 1).0
@@ -355,7 +355,7 @@ fn region_restart_bands_match_serial() {
         peak_of(&b, &o, 4, true)
     };
     let peak = go_gray(Rect::new(250, 300, 762, 812));
-    assert!(peak > 1 && peak <= 4, "{peak}");
+    assert!((peak > 1) == cfg!(feature = "rayon") && peak <= 4, "{peak}");
     assert_eq!(go_gray(Rect::new(0, 200, 1024, 900)), 1);
 }
 

@@ -390,5 +390,5 @@ fn peaks_stay_under_max_alloc_and_max_threads() {
     let o = opts(Format::Rgba, 1);
     let (r, p) = jpeg::decode_probe_joined(&b, &o, &l, &AtomicBool::new(false), true);
     assert!(r.is_ok());
-    assert_eq!(p.threads_peak, 2);
+    assert_eq!(p.threads_peak, if cfg!(feature = "rayon") { 2 } else { 1 });
 }
