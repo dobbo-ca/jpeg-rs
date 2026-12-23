@@ -244,38 +244,42 @@ fn second_decode_allocates_nothing() {
         );
     }
 
-    // Threaded, on a caller's pool: a small fixed number of allocations, not zero.
-    let pool = ThreadPool::new(3).unwrap();
-    for (name, src) in &files {
-        for format in [Format::Rgba, Format::Gray, Format::YCbCr] {
-            let o = opts(format, 1);
-            let what = format!("{name} {format:?} decode, max_threads 4 on a pool");
+    // Without the `rayon` feature there is no pool to make.
+    if cfg!(feature = "rayon") {
+        // Threaded, on a caller's pool: a small fixed number of allocations, not zero.
+        let pool = ThreadPool::new(3).unwrap();
+        for (name, src) in &files {
+            for format in [Format::Rgba, Format::Gray, Format::YCbCr] {
+                let o = opts(format, 1);
+                let what = format!("{name} {format:?} decode, max_threads 4 on a pool");
+                let mut dec = Decoder::with_pool(pool.clone());
+                record(
+                    what,
+                    second_call(&mut dec, src, &o, &limits(4), false),
+                    THREADED_MAX,
+                );
+            }
+            let o = opts(Format::Rgba, 1);
+            let what = format!("{name} Rgba decode_into_rgba, max_threads 4 on a pool");
             let mut dec = Decoder::with_pool(pool.clone());
             record(
                 what,
-                second_call(&mut dec, src, &o, &limits(4), false),
+                second_call(&mut dec, src, &o, &limits(4), true),
                 THREADED_MAX,
             );
         }
-        let o = opts(Format::Rgba, 1);
-        let what = format!("{name} Rgba decode_into_rgba, max_threads 4 on a pool");
-        let mut dec = Decoder::with_pool(pool.clone());
-        record(
-            what,
-            second_call(&mut dec, src, &o, &limits(4), true),
-            THREADED_MAX,
-        );
-    }
 
-    // The restart-region call threaded (restart bands, then colour stripes): bounded, not zero.
-    for format in [Format::Rgba, Format::Gray, Format::YCbCr] {
-        let what = format!("strip_rst {format:?} restart region decode, max_threads 4 on a pool");
-        let mut dec = Decoder::with_pool(pool.clone());
-        record(
-            what,
-            second_call(&mut dec, &strip, &tile(format), &limits(4), false),
-            THREADED_MAX,
-        );
+        // The restart-region call threaded (restart bands, then colour stripes): bounded, not zero.
+        for format in [Format::Rgba, Format::Gray, Format::YCbCr] {
+            let what =
+                format!("strip_rst {format:?} restart region decode, max_threads 4 on a pool");
+            let mut dec = Decoder::with_pool(pool.clone());
+            record(
+                what,
+                second_call(&mut dec, &strip, &tile(format), &limits(4), false),
+                THREADED_MAX,
+            );
+        }
     }
 
     for (what, n) in &rows {

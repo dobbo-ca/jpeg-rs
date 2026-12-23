@@ -1,6 +1,7 @@
 //! Which threads a call runs on (docs/threading.md): `max_threads` 1 never starts the crate's
 //! shared pool, a caller's pool is used instead of it, and a call that is worth threading starts
 //! it. The shared pool is process state, so this binary holds one test and runs the steps in order.
+#![cfg(feature = "rayon")]
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 
 mod common;

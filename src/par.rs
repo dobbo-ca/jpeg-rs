@@ -15,6 +15,49 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+/// Stands in for rayon when the `rayon` feature is off: no pool can exist, so [`stage`] is always
+/// `None` and every pass runs on the calling thread.
+#[cfg(not(feature = "rayon"))]
+mod rayon {
+    #[derive(Debug)]
+    pub enum ThreadPool {}
+    pub enum Scope {}
+    pub struct ThreadPoolBuilder;
+
+    impl ThreadPool {
+        pub fn current_num_threads(&self) -> usize {
+            match *self {}
+        }
+        pub fn in_place_scope(&self, _: impl FnOnce(&Scope)) {
+            match *self {}
+        }
+    }
+
+    impl Scope {
+        pub fn spawn(&self, _: impl FnOnce(&Scope)) {
+            match *self {}
+        }
+    }
+
+    impl ThreadPoolBuilder {
+        pub fn new() -> Self {
+            Self
+        }
+        pub fn num_threads(self, _: usize) -> Self {
+            self
+        }
+        pub fn stack_size(self, _: usize) -> Self {
+            self
+        }
+        pub fn thread_name(self, _: impl FnMut(usize) -> String) -> Self {
+            self
+        }
+        pub fn build(self) -> Result<ThreadPool, ()> {
+            Err(())
+        }
+    }
+}
+
 /// The stack of a pool thread. The deepest frame is the scan loop (a few KiB of block scratch)
 /// over the Huffman decode; the tables live in the caller's frame.
 const THREAD_STACK: usize = 512 << 10;
@@ -35,7 +78,8 @@ impl ThreadPool {
     /// A pool of `threads` workers (at least 1), started now.
     ///
     /// # Errors
-    /// [`Error::OutOfMemory`] if the operating system will not start the threads.
+    /// [`Error::OutOfMemory`] if the operating system will not start the threads, and always when
+    /// the crate is built without the `rayon` feature.
     pub fn new(threads: usize) -> Result<ThreadPool, Error> {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads.max(1))
@@ -75,7 +119,7 @@ pub fn shared_pool_started() -> bool {
 /// thread included; `None` means run it serially. The shared pool starts here, so a caller asks
 /// only once it has a pass worth threading.
 pub(crate) fn stage<'a>(cx: &Ctx<'a>) -> Option<(&'a ThreadPool, usize)> {
-    if cx.threads < 2 {
+    if !cfg!(feature = "rayon") || cx.threads < 2 {
         return None;
     }
     let pool = match cx.pool {
@@ -219,7 +263,7 @@ pub(crate) fn run<J: Send, T: Send>(
     all.into_iter().map(|(_, t)| t).collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "rayon"))]
 mod tests {
     use super::*;
 

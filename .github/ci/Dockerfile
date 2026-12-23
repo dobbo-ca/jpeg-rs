@@ -53,6 +53,12 @@ RUN --mount=type=cache,id=jpeg-target,target=/src/target \
     && cargo test --locked --lib -- --nocapture tier_is_detected_or_forced avx512_where_expected
 RUN --mount=type=cache,id=jpeg-target,target=/src/target \
     find src examples tests -name '*.rs' -exec touch {} + && JPEG_SIMD=scalar cargo test --locked
+# Without the default `rayon` feature: rayon is not in the tree, and every call runs serially.
+RUN --mount=type=cache,id=jpeg-target,target=/src/target \
+    find src examples tests -name '*.rs' -exec touch {} + \
+    && cargo tree --locked -e normal --no-default-features > /tmp/tree && cat /tmp/tree && ! grep rayon /tmp/tree \
+    && cargo clippy --locked --all-targets --no-default-features -- -D warnings \
+    && cargo test --locked --no-default-features
 # The x86-64-v4 build (docs/performance.md, the bench's v4 column) must give the same bytes as the
 # default one: the golden decode (against libjpeg-turbo) and encode tests, and the thread, region
 # and pyramid tests, released, with their own cache mount, since RUSTFLAGS changes every artifact.
