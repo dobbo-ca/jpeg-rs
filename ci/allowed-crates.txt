@@ -1,0 +1,7 @@
+crossbeam-deque
+crossbeam-epoch
+crossbeam-utils
+either
+jpeg
+rayon
+rayon-core
