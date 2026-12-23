@@ -40,6 +40,9 @@ RUN find src examples tests -type f -exec touch {} +
 RUN grep -m1 '^model name' /proc/cpuinfo; grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx2|bmi2|avx512(f|bw|vl))$' | tr '\n' ' '; echo
 # Threads (std::thread, rayon) are used in src/par.rs only.
 RUN if grep -rnE 'thread::(scope|spawn|Builder)|rayon' src | grep -v '^src/par.rs'; then echo 'threads outside src/par.rs'; exit 1; fi
+# No crate joins the build without a line in ci/allowed-crates.txt.
+RUN --mount=type=cache,id=jpeg-target,target=/src/target \
+    sh ci/check-deps.sh
 RUN --mount=type=cache,id=jpeg-target,target=/src/target \
     find src examples tests -name '*.rs' -exec touch {} + && cargo fmt --check
 RUN --mount=type=cache,id=jpeg-target,target=/src/target \
