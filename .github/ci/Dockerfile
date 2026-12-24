@@ -127,7 +127,8 @@ COPY --from=go-run /go-sub /go-sub
 # The target cache is shared by every branch and cargo compares mtimes: another branch's newer build
 # would be reused as this one's, so the sources are touched before the oracle is built.
 # Another branch's job can rebuild into the shared target at any time, so the oracle is built once
-# and copied out of the mount; the three passes run that copy, at the same time.
+# and copied out of the mount; every pass runs that copy. parity-arm64 runs its three passes at the
+# same time; on the full set that was slower than one after another.
 # The Go trees are bind mounts from go-run, not COPY: a COPY of the output trees after `COPY . .`
 # is slow on every commit. Each Rust output tree is deleted once diffed, so the layer (and the
 # cache export) stays empty.
@@ -139,12 +140,11 @@ RUN --mount=type=cache,id=jpeg-target,target=/src/target \
     && cargo build --locked --release --example oracle && cp target/release/examples/oracle /tmp/oracle \
     && echo "$(ls /inputs | wc -l) inputs, $(ls /go-out | wc -l) outputs" \
     && [ "$(ls /go-out | wc -l)" -ge 40000 ] \
-    && { /tmp/oracle --threads 1 /inputs /rust-out & p1=$!; \
-         /tmp/oracle /inputs /rust-out-mt & p2=$!; \
-         JPEG_SIMD=scalar /tmp/oracle --threads 4 /inputs /rust-out-scalar & p3=$!; \
-         s=0; for p in $p1 $p2 $p3; do wait $p || s=1; done; [ $s = 0 ]; } \
-    && sh tests/parity/diff.sh /go-out /rust-out \
-    && sh tests/parity/diff.sh /go-out /rust-out-mt \
+    && /tmp/oracle --threads 1 /inputs /rust-out \
+    && sh tests/parity/diff.sh /go-out /rust-out && rm -rf /rust-out \
+    && /tmp/oracle /inputs /rust-out-mt \
+    && sh tests/parity/diff.sh /go-out /rust-out-mt && rm -rf /rust-out-mt \
+    && JPEG_SIMD=scalar /tmp/oracle --threads 4 /inputs /rust-out-scalar \
     && sh tests/parity/diff.sh /go-out /rust-out-scalar \
     && rm -rf /rust-out /rust-out-mt /rust-out-scalar /tmp/oracle
 
