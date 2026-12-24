@@ -37,19 +37,15 @@ impl ProgState {
 /// What every scan of a progressive frame leaves behind.
 pub(crate) struct ProgScans {
     pub truncated: bool,
-    pub decoded: usize,
-    pub scanned_bytes: usize,
     pub ps: ProgState,
     pub scanned: [bool; 4],
     pub err: Option<Error>,
 }
 
 impl ProgScans {
-    fn fail(truncated: bool, decoded: usize, scanned_bytes: usize, err: Error) -> ProgScans {
+    fn fail(truncated: bool, err: Error) -> ProgScans {
         ProgScans {
             truncated,
-            decoded,
-            scanned_bytes,
             ps: ProgState::new(),
             scanned: [false; 4],
             err: Some(err),
@@ -69,8 +65,6 @@ pub(crate) fn decode_progressive(
     if let Some(e) = pr.err {
         return ScanResult {
             truncated: pr.truncated,
-            decoded: pr.decoded,
-            scanned: pr.scanned_bytes,
             err: Some(e),
         };
     }
@@ -88,8 +82,6 @@ pub(crate) fn decode_progressive(
     }
     ScanResult {
         truncated: pr.truncated,
-        decoded: pr.decoded,
-        scanned: pr.scanned_bytes,
         err: None,
     }
 }
@@ -112,25 +104,25 @@ pub(crate) fn decode_prog_scans(
         let bs = p.bs();
         // Sizes in whole usize, checked before anything is charged.
         let Some(nblk) = w.checked_mul(h) else {
-            return ProgScans::fail(false, 0, 0, Error::OutOfMemory);
+            return ProgScans::fail(false, Error::OutOfMemory);
         };
         if let Err(e) = cx.ledger.charge(nblk as u64 * 128) {
-            return ProgScans::fail(false, 0, 0, e);
+            return ProgScans::fail(false, e);
         }
         match crate::limits::refill(std::mem::take(&mut p.blocks), nblk, [0i16; 64]) {
             Ok(b) => p.blocks = b,
-            Err(e) => return ProgScans::fail(false, 0, 0, e),
+            Err(e) => return ProgScans::fail(false, e),
         }
         if !p.coef && !p.skip {
             let Some(n) = nblk.checked_mul(bs * bs) else {
-                return ProgScans::fail(false, 0, 0, Error::OutOfMemory);
+                return ProgScans::fail(false, Error::OutOfMemory);
             };
             if let Err(e) = cx.ledger.charge(n as u64) {
-                return ProgScans::fail(false, 0, 0, e);
+                return ProgScans::fail(false, e);
             }
             match crate::limits::refill(std::mem::take(&mut p.pix), n, 0u8) {
                 Ok(b) => p.pix = b,
-                Err(e) => return ProgScans::fail(false, 0, 0, e),
+                Err(e) => return ProgScans::fail(false, e),
             }
         }
         p.blocks_wide = w;
@@ -151,7 +143,7 @@ pub(crate) fn decode_prog_scans(
     loop {
         let mut r = BitReader::new(src, offset);
         if let Err(e) = decode_prog_scan(cx, f, hmax, vmax, planes, &mut r, &mut ps) {
-            return ProgScans::fail(true, 0, 0, e);
+            return ProgScans::fail(true, e);
         }
         for k in 0..f.scan_n {
             scanned[f.scan_comp[k]] = true;
@@ -165,21 +157,17 @@ pub(crate) fn decode_prog_scans(
         if !r.marker || r.marker_byte == MARKER_EOI {
             return ProgScans {
                 truncated,
-                decoded: r.decoded,
-                scanned_bytes: r.scanned,
                 ps,
                 scanned,
                 err: None,
             };
         }
         match f.consume_from_marker(src, r.marker_byte, r.pos, true) {
-            Err(e) => return ProgScans::fail(true, r.decoded, r.scanned, e),
+            Err(e) => return ProgScans::fail(true, e),
             Ok((false, _)) => {
                 truncated = truncated || f.overran;
                 return ProgScans {
                     truncated,
-                    decoded: r.decoded,
-                    scanned_bytes: r.scanned,
                     ps,
                     scanned,
                     err: None,

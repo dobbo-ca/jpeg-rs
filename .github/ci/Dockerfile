@@ -119,10 +119,15 @@ RUN /out/oracle /inputs /go-out && ls /go-out | wc -l && du -sh /go-out
 RUN mkdir /sub && ls /inputs | awk '/^tables\.bin$|^ab-image\.jpg$|^synth_444_227x149\.jpg$|\.starts$|\.rect$|\.tables$/ || NR % 8 == 0' | (cd /inputs && xargs cp -t /sub) \
     && /out/oracle /sub /go-sub && ls /sub | wc -l && ls /go-sub | wc -l
 
+# Only the subset, so parity-arm64 does not wait for the whole of go-run.
+FROM scratch AS go-sub
+COPY --from=go-run /sub /sub
+COPY --from=go-run /go-sub /go-sub
+
 # The target cache is shared by every branch and cargo compares mtimes: another branch's newer build
 # would be reused as this one's, so the sources are touched before the oracle is built.
-# Another branch's job can rebuild into the shared target between two runs below, so every run is
-# preceded by its own touch (t).
+# Another branch's job can rebuild into the shared target at any time, so the oracle is built once
+# and copied out of the mount; the three passes run that copy, at the same time.
 # The Go trees are bind mounts from go-run, not COPY: a COPY of the output trees after `COPY . .`
 # is slow on every commit. Each Rust output tree is deleted once diffed, so the layer (and the
 # cache export) stays empty.
@@ -130,33 +135,37 @@ FROM src AS parity
 RUN --mount=type=cache,id=jpeg-target,target=/src/target \
     --mount=type=bind,from=go-run,source=/inputs,target=/inputs \
     --mount=type=bind,from=go-run,source=/go-out,target=/go-out \
-    t() { find src examples -type f -exec touch {} +; } \
-    && t && cargo run --locked --release --example oracle -- --threads 1 /inputs /rust-out \
+    find src examples -type f -exec touch {} + \
+    && cargo build --locked --release --example oracle && cp target/release/examples/oracle /tmp/oracle \
     && echo "$(ls /inputs | wc -l) inputs, $(ls /go-out | wc -l) outputs" \
     && [ "$(ls /go-out | wc -l)" -ge 40000 ] \
-    && sh tests/parity/diff.sh /go-out /rust-out && rm -rf /rust-out \
-    && t && cargo run --locked --release --example oracle -- /inputs /rust-out-mt \
-    && sh tests/parity/diff.sh /go-out /rust-out-mt && rm -rf /rust-out-mt \
-    && t && JPEG_SIMD=scalar cargo run --locked --release --example oracle -- --threads 4 /inputs /rust-out-scalar \
+    && { /tmp/oracle --threads 1 /inputs /rust-out & p1=$!; \
+         /tmp/oracle /inputs /rust-out-mt & p2=$!; \
+         JPEG_SIMD=scalar /tmp/oracle --threads 4 /inputs /rust-out-scalar & p3=$!; \
+         s=0; for p in $p1 $p2 $p3; do wait $p || s=1; done; [ $s = 0 ]; } \
+    && sh tests/parity/diff.sh /go-out /rust-out \
+    && sh tests/parity/diff.sh /go-out /rust-out-mt \
     && sh tests/parity/diff.sh /go-out /rust-out-scalar \
-    && rm -rf /rust-out /rust-out-mt /rust-out-scalar
+    && rm -rf /rust-out /rust-out-mt /rust-out-scalar /tmp/oracle
 
 # aarch64 against Go, native on ubuntu-24.04-arm: the oracle example (the NEON kernels) on the
 # subset, once per SIMD tier; the output must equal Go's.
 FROM src AS parity-arm64
 RUN --mount=type=cache,id=jpeg-target,target=/src/target \
-    --mount=type=bind,from=go-run,source=/sub,target=/sub \
-    --mount=type=bind,from=go-run,source=/go-sub,target=/go-sub \
-    t() { find src examples -type f -exec touch {} +; } \
-    && t && cargo run --locked --release --example oracle -- --threads 1 /sub /arm-out \
+    --mount=type=bind,from=go-sub,source=/sub,target=/sub \
+    --mount=type=bind,from=go-sub,source=/go-sub,target=/go-sub \
+    find src examples -type f -exec touch {} + \
+    && cargo build --locked --release --example oracle && cp target/release/examples/oracle /tmp/oracle \
     && echo "$(ls /sub | wc -l) inputs, $(ls /go-sub | wc -l) outputs" \
     && [ "$(ls /go-sub | wc -l)" -ge 5000 ] \
-    && sh tests/parity/diff.sh /go-sub /arm-out && rm -rf /arm-out \
-    && t && cargo run --locked --release --example oracle -- /sub /arm-out-mt \
-    && sh tests/parity/diff.sh /go-sub /arm-out-mt && rm -rf /arm-out-mt \
-    && t && JPEG_SIMD=scalar cargo run --locked --release --example oracle -- --threads 4 /sub /arm-out-scalar \
+    && { /tmp/oracle --threads 1 /sub /arm-out & p1=$!; \
+         /tmp/oracle /sub /arm-out-mt & p2=$!; \
+         JPEG_SIMD=scalar /tmp/oracle --threads 4 /sub /arm-out-scalar & p3=$!; \
+         s=0; for p in $p1 $p2 $p3; do wait $p || s=1; done; [ $s = 0 ]; } \
+    && sh tests/parity/diff.sh /go-sub /arm-out \
+    && sh tests/parity/diff.sh /go-sub /arm-out-mt \
     && sh tests/parity/diff.sh /go-sub /arm-out-scalar \
-    && rm -rf /arm-out /arm-out-mt /arm-out-scalar
+    && rm -rf /arm-out /arm-out-mt /arm-out-scalar /tmp/oracle
 
 # Fuzzing (fuzz.yml): nightly and cargo-fuzz, with the targets built into the image. The workflow
 # runs it with `docker run`, so a BuildKit cache hit cannot skip the fuzzing. The same stage builds
