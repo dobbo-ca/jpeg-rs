@@ -20,3 +20,7 @@ default = ["rayon"]
 # crate's own profile applies to it, so this is for this package's examples (bench, oracle).
 [profile.release]
 codegen-units = 1
+
+# The tests decode every fixture: keep them fast (overflow checks stay on).
+[profile.test]
+opt-level = 2

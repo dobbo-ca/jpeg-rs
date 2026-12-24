@@ -173,14 +173,9 @@ pub(crate) struct Band<'a> {
     pub check_frame: bool,
 }
 
-/// What a scan decode returns: Go's `(truncated, decoded, scanned, err)`.
+/// What a scan decode returns.
 pub(crate) struct ScanResult {
     pub truncated: bool,
-    /// Go's region-read tests use the byte counts; no caller here does yet.
-    #[allow(dead_code)]
-    pub decoded: usize,
-    #[allow(dead_code)]
-    pub scanned: usize,
     pub err: Option<Error>,
 }
 
@@ -188,8 +183,6 @@ impl ScanResult {
     pub(crate) fn fail(truncated: bool, err: Error) -> ScanResult {
         ScanResult {
             truncated,
-            decoded: 0,
-            scanned: 0,
             err: Some(err),
         }
     }
@@ -327,9 +320,7 @@ pub(crate) fn decode_scan(
     (r.truncated || f.overran, err)
 }
 
-/// `decode_scan` restricted to `band` (or every row when `None`). For the last scan, `decoded`
-/// counts the entropy bytes the Huffman bit reader read and `scanned` the bytes searched for
-/// markers.
+/// `decode_scan` restricted to `band` (or every row when `None`).
 pub(crate) fn decode_scan_band(
     cx: &Ctx,
     f: &mut Frame,
@@ -450,8 +441,6 @@ fn decode_scan_inner(
                 };
                 return ScanResult {
                     truncated,
-                    decoded: r.decoded,
-                    scanned: r.scanned,
                     err: Some(e),
                 };
             }
@@ -460,8 +449,6 @@ fn decode_scan_inner(
                 if !multi {
                     return ScanResult {
                         truncated,
-                        decoded: r.decoded,
-                        scanned: r.scanned,
                         err: Some(Error::AfterScan {
                             cause: Box::new(Error::EoiExpected),
                             truncated: false,
@@ -483,8 +470,6 @@ fn decode_scan_inner(
     }
     ScanResult {
         truncated,
-        decoded: r.decoded,
-        scanned: r.scanned,
         err: None,
     }
 }
