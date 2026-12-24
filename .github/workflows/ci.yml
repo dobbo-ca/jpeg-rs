@@ -1,7 +1,5 @@
 name: ci
 on:
-  pull_request: {}
-  push: { branches: [main] }
   workflow_dispatch: {}
   workflow_call:
     inputs:
@@ -15,8 +13,8 @@ jobs:
   # The checks run inside .github/ci/Dockerfile (BuildKit on the runner). The fixtures are in git
   # LFS: the Dockerfile pulls them with the job's token (a BuildKit secret). The layers are saved to
   # the Actions cache (one scope per job). The arm64 jobs run natively on ubuntu-24.04-arm.
-  # A pull_request run needs only `test`; arm64, parity and parity-arm64 run on /ci, main and
-  # workflow_dispatch. avx512-sde (no Docker) runs on every event.
+  # Every job runs on /ci (pr.yml) and on workflow_dispatch. A push to main only warms the cache
+  # (ci-cache.yml).
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -32,10 +30,9 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=jpeg-rs-test
-          # Only main and dispatch runs export (not PR or /ci runs, where inputs.ref is set): a PR's
-          # cache is scoped to its ref, so no other PR could read it, and the export takes about two
-          # minutes.
-          cache-to: ${{ inputs.ref == '' && github.event_name != 'pull_request' && 'type=gha,mode=max,scope=jpeg-rs-test' || '' }}
+          # Only dispatch runs export, not /ci runs (inputs.ref is set): only the default branch saves
+          # the cache.
+          cache-to: ${{ inputs.ref == '' && 'type=gha,mode=max,scope=jpeg-rs-test' || '' }}
           secrets: gh_token=${{ github.token }}
 
   # The AVX-512 kernels under Intel SDE, which emulates a Sapphire Rapids CPU (-spr): a hosted
@@ -81,7 +78,6 @@ jobs:
           grep -q 'JPEG_SIMD=avx512, but' "$log"
 
   arm64:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
@@ -100,7 +96,6 @@ jobs:
           secrets: gh_token=${{ github.token }}
 
   parity:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -120,7 +115,6 @@ jobs:
 
   # The oracle example on native aarch64, run on a subset of the parity inputs and diffed with Go.
   parity-arm64:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:

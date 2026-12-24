@@ -1,6 +1,6 @@
 # Benchmarks
 
-`tests/parity/bench.sh` (workflow `bench.yml`, on `main` and on dispatch; not required) times Go and Rust on the
+`tests/parity/bench.sh` (workflow `bench.yml`, on dispatch; not required) times Go and Rust on the
 `jpg/` fixtures in one container and prints the ratio per class (decode to RGBA, YCbCr, Gray and at
 scales 2, 4 and 8, the row reader, coefficients, encode). The result is in the job summary.
 

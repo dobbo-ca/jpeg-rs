@@ -1,9 +1,8 @@
 name: profile
 # Dev tool, not a check: the bench example under callgrind for each line of tests/parity/profile.txt.
-# Runs on dispatch, and on a pull request (and its /ci) that changes tests/parity/profile.txt.
+# Runs on dispatch, and on /ci of a pull request that changes tests/parity/profile.txt.
 on:
   workflow_dispatch: {}
-  pull_request: { paths: ['tests/parity/profile.txt'] }
   workflow_call:
     inputs:
       ref: { description: 'PR head to check out (set by pr.yml)', type: string, required: true }
@@ -28,9 +27,8 @@ jobs:
           load: true
           push: false
           cache-from: type=gha,scope=jpeg-rs-profile
-          # Only main and dispatch runs export: a PR's cache is scoped to its ref, so no other PR
-          # could read it, and the export takes about two minutes.
-          cache-to: ${{ inputs.ref == '' && github.event_name != 'pull_request' && 'type=gha,mode=max,scope=jpeg-rs-profile' || '' }}
+          # Only dispatch runs export, not /ci runs (inputs.ref is set).
+          cache-to: ${{ inputs.ref == '' && 'type=gha,mode=max,scope=jpeg-rs-profile' || '' }}
           secrets: gh_token=${{ github.token }}
           tags: jpeg-profile:local
       - run: docker run --rm jpeg-profile:local sh -c 'sh tests/parity/profile.sh $(cat tests/parity/profile.txt)'

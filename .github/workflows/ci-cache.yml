@@ -1,0 +1,51 @@
+# Default branch: saves the layers that /ci (ci.yml) restores. It builds the stages before the
+# checks (toolchain, crate fetch, Go oracle outputs), so no test runs here. GitHub removes a cache
+# that nothing reads for 7 days: then run this by hand.
+name: ci-cache
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - tests/fuzz/Cargo.toml
+      - tests/fuzz/Cargo.lock
+      - tests/fuzz/seeds/**
+      - tests/data/**
+      - tests/parity/go/**
+      - .github/ci/Dockerfile
+      - .github/actions/buildx/**
+      - .github/workflows/ci-cache.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: ci-cache
+  cancel-in-progress: true
+jobs:
+  warm:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { scope: test, stage: toolchain, runner: ubuntu-24.04 }
+          - { scope: arm64, stage: toolchain, runner: ubuntu-24.04-arm }
+          - { scope: parity, stage: go-run, runner: ubuntu-24.04 }
+          - { scope: parity-arm64, stage: go-sub, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { lfs: false, persist-credentials: false }
+      - uses: ./.github/actions/buildx
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: .github/ci/Dockerfile
+          target: ${{ matrix.stage }}
+          push: false
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=jpeg-rs-${{ matrix.scope }}
+          cache-to: type=gha,mode=max,scope=jpeg-rs-${{ matrix.scope }}
+          secrets: gh_token=${{ github.token }}
