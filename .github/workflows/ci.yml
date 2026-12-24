@@ -1,22 +1,28 @@
 name: ci
-on: { pull_request: {}, push: { branches: [main] }, workflow_dispatch: {} }
+on:
+  pull_request: {}
+  push: { branches: [main] }
+  workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      ref: { description: 'PR head to check out (set by pr.yml)', type: string, required: true }
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 jobs:
   # The checks run inside .github/ci/Dockerfile (BuildKit on the runner). The fixtures are in git
   # LFS: the Dockerfile pulls them with the job's token (a BuildKit secret). The layers are saved to
   # the Actions cache (one scope per job). The arm64 jobs run natively on ubuntu-24.04-arm.
-  # A PR needs only `test`; arm64, parity and parity-arm64 run on main and on workflow_dispatch.
-  # avx512-sde (no Docker) runs on every event.
+  # A pull_request run needs only `test`; arm64, parity and parity-arm64 run on /ci, main and
+  # workflow_dispatch. avx512-sde (no Docker) runs on every event.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false, persist-credentials: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - uses: ./.github/actions/buildx
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -26,9 +32,10 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=jpeg-rs-test
-          # Only main and dispatch runs export: a PR's cache is scoped to its ref, so no other PR
-          # could read it, and the export takes about two minutes.
-          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=jpeg-rs-test' || '' }}
+          # Only main and dispatch runs export (not PR or /ci runs, where inputs.ref is set): a PR's
+          # cache is scoped to its ref, so no other PR could read it, and the export takes about two
+          # minutes.
+          cache-to: ${{ inputs.ref == '' && github.event_name != 'pull_request' && 'type=gha,mode=max,scope=jpeg-rs-test' || '' }}
           secrets: gh_token=${{ github.token }}
 
   # The AVX-512 kernels under Intel SDE, which emulates a Sapphire Rapids CPU (-spr): a hosted
@@ -44,7 +51,7 @@ jobs:
       SDE_SHA256: 94e97d623fec54385686e1e7ba65ebc9941748c05ee451423948334892bf2b50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false, persist-credentials: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - name: Install Intel SDE
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/sde.tar.xz" "$SDE_URL"
@@ -79,7 +86,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false, persist-credentials: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - uses: ./.github/actions/buildx
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -89,7 +96,7 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=jpeg-rs-arm64
-          cache-to: type=gha,mode=max,scope=jpeg-rs-arm64
+          cache-to: ${{ inputs.ref == '' && 'type=gha,mode=max,scope=jpeg-rs-arm64' || '' }}
           secrets: gh_token=${{ github.token }}
 
   parity:
@@ -98,7 +105,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false, persist-credentials: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - uses: ./.github/actions/buildx
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -108,7 +115,7 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=jpeg-rs-parity
-          cache-to: type=gha,mode=max,scope=jpeg-rs-parity
+          cache-to: ${{ inputs.ref == '' && 'type=gha,mode=max,scope=jpeg-rs-parity' || '' }}
           secrets: gh_token=${{ github.token }}
 
   # The oracle example on native aarch64, run on a subset of the parity inputs and diffed with Go.
@@ -118,7 +125,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { lfs: false, persist-credentials: false }
+        with: { ref: '${{ inputs.ref }}', lfs: false, persist-credentials: false }
       - uses: ./.github/actions/buildx
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -128,5 +135,5 @@ jobs:
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=jpeg-rs-parity-arm64
-          cache-to: type=gha,mode=max,scope=jpeg-rs-parity-arm64
+          cache-to: ${{ inputs.ref == '' && 'type=gha,mode=max,scope=jpeg-rs-parity-arm64' || '' }}
           secrets: gh_token=${{ github.token }}
