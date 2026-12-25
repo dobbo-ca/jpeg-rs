@@ -220,6 +220,8 @@ pub struct RowReader {
     mcu_rows: usize,
     /// MCU rows per band: up to 3 when chroma needs vertical context.
     win: usize,
+    /// The MCU rows `band` holds, `held.0..held.1`.
+    held: (usize, usize),
     truncated: bool,
     open: bool,
 }
@@ -340,6 +342,7 @@ impl RowReader {
             next: 0,
             mcu_rows,
             win,
+            held: (0, 0),
             truncated,
             open: true,
         })
@@ -386,18 +389,27 @@ impl RowReader {
             lo = m.saturating_sub(1);
             hi = (m + 1).min(self.mcu_rows - 1);
         }
+        // The last call left MCU rows `held` in the band: keep those from `lo` on.
+        let (top, end) = self.held;
+        let keep = end.max(lo);
         for ci in 0..f.ncomp {
             let v = f.comp[ci].v as usize;
+            let row = v * 8 * self.band[ci].stride(); // bytes of one MCU row
+            if lo > top && keep > lo {
+                let band = &mut self.band[ci].pix;
+                band.copy_within((lo - top) * row..(keep - top) * row, 0);
+            }
             self.band[ci].blocks_high = (hi - lo + 1) * v;
             self.coefs.idct_rows(
                 f,
                 &self.cp[ci],
                 ci,
-                lo * v,
+                keep * v,
                 (hi + 1) * v,
-                &mut self.band[ci].pix,
+                &mut self.band[ci].pix[(keep - lo) * row..],
             );
         }
+        self.held = (lo, hi + 1);
         let out_step = vmax * 8;
         let (w, h) = (f.width, f.height);
         let ledger = Ledger::new(&Limits {
@@ -406,21 +418,23 @@ impl RowReader {
             max_threads: 1,
         });
         let cx = Ctx::serial(cancel, &ledger);
+        // Converts MCU row `m` only; the planes above and below it are context.
         let r = Rect::new(
             0,
             (lo * out_step) as i32,
             w as i32,
-            ((hi + 1) * out_step).min(h) as i32,
+            ((m + 1) * out_step).min(h) as i32,
         );
         let g = Geom {
             hmax,
             vmax,
             min_size: 8,
             prefilter: 0,
+            skip: (m - lo) * out_step,
         };
-        // Writes into the previous band's buffer; its capacity is the whole band.
+        // Writes into the previous row's buffer, so only its first use is zero-filled.
         let mut pix = std::mem::take(&mut self.out.pix);
-        pix.resize(4 * w * r.height() as usize, 0);
+        pix.resize(4 * w * (r.height() as usize - g.skip), 0);
         let img = match build_rgba(
             &cx,
             f,
@@ -440,15 +454,10 @@ impl RowReader {
                 return Err(e);
             }
         };
-        let y0 = m * out_step;
-        let rows = Rect::new(0, y0 as i32, w as i32, (y0 + out_step).min(h) as i32);
-        let off = img.pix_offset(0, y0 as i32);
-        pix.drain(..off);
-        pix.truncate(rows.height() as usize * img.stride);
         self.out = Rgba {
             pix,
             stride: img.stride,
-            rect: rows,
+            rect: img.rect,
         };
         self.next += 1;
         Ok(Some(&self.out))

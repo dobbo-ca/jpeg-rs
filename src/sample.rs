@@ -358,7 +358,7 @@ pub(crate) fn ycbcr_upsample_convert_n(
 /// Rows `y0..y1` of [`ycbcr_upsample_convert`], written to `dst` from its first row. Everything
 /// that depends on the row (the chroma neighbours, the h1v2 bias, the cancel poll) uses the
 /// absolute `y`.
-fn ycbcr_rows(
+pub(crate) fn ycbcr_rows(
     dst: &mut [u8],
     dst_stride: usize,
     p: &YccPlanes,
