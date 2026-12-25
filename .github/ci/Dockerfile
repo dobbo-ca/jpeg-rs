@@ -3,7 +3,10 @@
 # Dependencies (rayon) are fetched in the toolchain stage, before the source is copied, and every later
 # stage builds offline from that layer (so the cargo registry is not a cache mount: it would hide it).
 # Every tool is installed in a stage before `COPY . .`, so a new commit does not install it again.
-FROM rust:1.99.1-bookworm AS toolchain
+# There is no official rust:1.101.0 image yet, so rustup installs the toolchain.
+FROM rust:1.100.1-bookworm AS toolchain
+ENV RUSTUP_TOOLCHAIN=1.101.0
+RUN rustup toolchain install 1.101.0 --profile minimal -c rustfmt,clippy
 RUN rustup component add rustfmt clippy && rustup target add aarch64-unknown-linux-gnu \
  && apt-get update && apt-get install -y --no-install-recommends git-lfs ca-certificates \
  && rm -rf /var/lib/apt/lists/*
