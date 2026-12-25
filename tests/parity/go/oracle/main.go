@@ -3,7 +3,6 @@
 //	oracle -gen <testdata> <inputs> [<seeds>]   write the test inputs
 //	oracle <inputs> <outputs>                   run every operation on every input
 //	oracle -bench N [-workers W] <inputs>       time the decode and encode of the fixtures
-//	oracle -ppm <tiles> <outputs>               decode every .jpg to <stem>.ppm
 //
 // Run mode writes, per input and operation, <name>.<op>.out (the output), or <name>.<op>.err (a
 // short error class) and <name>.<op>.partial.out (what Go returned beside the error, if
@@ -41,15 +40,12 @@ var lim = jpeg.Limits{MaxPixels: maxPixels, MaxBytes: maxBytes}
 func main() {
 	gen := flag.Bool("gen", false, "write the inputs: -gen <testdata> <inputs> [<seeds>]")
 	bench := flag.Int("bench", 0, "time every fixture, at least N ms per operation: -bench N <inputs>")
-	ppm := flag.Bool("ppm", false, "decode every .jpg to RGB .ppm: -ppm <tiles> <outputs>")
 	workers := flag.Int("workers", 0, "with -bench: DecodeOptions.Workers of the dec-* classes (0 serial, -1 GOMAXPROCS)")
 	flag.Parse()
 	a := flag.Args()
 	debug.SetMemoryLimit(1 << 30)
 	jpeg.SetMemoryLimit(0) // the per-call Limits bound each call
 	switch {
-	case *ppm && len(a) == 2:
-		check(ppmDir(a[0], a[1]))
 	case *bench > 0 && len(a) == 1:
 		check(benchDir(a[0], *bench, *workers))
 	case *gen && (len(a) == 2 || len(a) == 3):
@@ -58,7 +54,7 @@ func main() {
 			seeds = a[2]
 		}
 		check(generate(a[0], a[1], seeds))
-	case !*gen && !*ppm && *bench == 0 && len(a) == 2:
+	case !*gen && *bench == 0 && len(a) == 2:
 		check(runDir(a[0], a[1]))
 	default:
 		flag.Usage()

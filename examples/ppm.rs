@@ -1,9 +1,8 @@
 //! `ppm [--scale N] <tiles> <outputs>`: decodes every `.jpg` in `<tiles>` (`Format::Rgba`, scale 1;
 //! with `--scale N` of 2, 4 or 8, the pyramid mode at that scale, `DecodeOptions::pyramid`) and
-//! writes `<stem>.ppm`, the RGB samples as binary PPM, to `<outputs>`, for comparing with
-//! `tests/parity/go/oracle -ppm`. Real-file tiles must decode, so any error, also one returned
-//! beside an image, stops the run. With `--scale`, a tile under N samples in either direction is
-//! skipped.
+//! writes `<stem>.ppm`, the RGB samples as binary PPM, to `<outputs>`, for comparing with other
+//! decoders. Real-file tiles must decode, so any error, also one returned beside an image, stops
+//! the run. With `--scale`, a tile under N samples in either direction is skipped.
 
 use jpeg::{DecodeOptions, Format, Image, Limits};
 use std::collections::BTreeMap;
