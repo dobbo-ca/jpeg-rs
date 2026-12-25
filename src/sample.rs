@@ -477,11 +477,11 @@ pub(crate) fn gray_to_rgba(
         if y & POLL_ROWS == 0 {
             check(cancel)?;
         }
-        let gr = &gray[y * stride..];
-        let out = &mut dst[y * dst_stride..];
-        for x in 0..w {
-            let v = gr[x];
-            out[x * 4..x * 4 + 4].copy_from_slice(&[v, v, v, 255]);
+        // Equal lengths up front: no bounds checks in the loop.
+        let gr = &gray[y * stride..][..w];
+        let out = dst[y * dst_stride..][..4 * w].as_chunks_mut::<4>().0;
+        for (o, &v) in out.iter_mut().zip(gr) {
+            *o = [v, v, v, 255];
         }
     }
     Ok(())
