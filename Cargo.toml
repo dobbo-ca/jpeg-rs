@@ -2,7 +2,7 @@
 name = "jpeg"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.101"
 license = "Apache-2.0"
 description = "JPEG (ITU-T T.81) decoder and encoder for whole slide image tiles, bit-exact with libjpeg-turbo 3.2.0. Rust port of the Go library jpeg-go."
 publish = false
