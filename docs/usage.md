@@ -102,8 +102,7 @@ let level1 = jpeg::decode(bytes, &o, &limits, &cancel)?; // floor(W/2) x floor(H
   4); gray, 4:4:4, 4:2:2 and every frame at scale 8 equal the plain scaled decode cropped to the floor
   size. It is serial (a pass over the chroma planes, no allocation), and the output is the same for every
   `max_threads` and for a reused `Decoder`.
-- `tests/pyramid.rs` and the `pyramid` fuzz target test it. `examples/ppm --scale N` writes its output
-  as PPM for comparison with other tools.
+- `tests/pyramid.rs` and the `pyramid` fuzz target test it.
 - Caution: the mode averages before the colour conversion, so it holds only where the conversion does
   not clamp. A stream whose samples are RGB but carry no Adobe marker or R,G,B component ids (Aperio
   SVS tiles: the RGB is in the TIFF Photometric tag only) is converted as YCbCr by every decoder that

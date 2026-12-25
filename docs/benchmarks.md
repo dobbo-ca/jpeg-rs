@@ -11,9 +11,8 @@ built with `RUSTFLAGS="-C target-cpu=x86-64-v4 -C target-feature=+false-deps-tzc
 per MB of output and the ratio of the two, next to the default build's columns. The v4 and default
 builds must print the same output bytes for every file, or the script fails; the v4 Rust output is
 also checked byte for byte against libjpeg-turbo by `tests/golden.rs` and `tests/encode.rs` in the
-`ci` stage (the v4 tests run only on a runner with AVX-512). The v4 numbers are in the tables below. `pgo.yml` (dispatch only) times the
-default, PGO and PGO plus BOLT builds of the bench example; its table is in
-[performance.md](performance.md).
+`ci` stage (the v4 tests run only on a runner with AVX-512). The v4 numbers are in the tables below. Past PGO and
+BOLT measurements are in [performance.md](performance.md).
 
 ## Performance
 

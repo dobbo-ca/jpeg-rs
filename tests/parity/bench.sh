@@ -1,8 +1,8 @@
 #!/bin/sh
 # Decode and encode time of the jpg/ fixtures, Go and Rust on the same inputs, as markdown tables
 # per class, in two passes: tests/parity/bench.sh [MS]. Needs `oracle` (Go) and `bench` (Rust) on PATH;
-# run from the repo root. MS is the time spent per operation and side (default 40). The Rust binary
-# is $BENCH (default bench). When `oracle-v4` (Go built with GOAMD64=v4) and $BENCH_V4 (default
+# run from the repo root. MS is the time spent per operation and side (default 40). When
+# `oracle-v4` (Go built with GOAMD64=v4) and $BENCH_V4 (default
 # bench-v4, Rust built with -C target-cpu=x86-64-v4 and the false-dependency flags of docs/performance.md) are on PATH too, each table gets three more
 # columns for the v4 builds, and the output bytes of the v4 and default builds must be equal.
 #
@@ -14,7 +14,7 @@
 set -eu
 export LC_ALL=C
 n=${1:-40}
-bench=${BENCH:-bench}
+bench=bench
 bench4=${BENCH_V4:-bench-v4}
 v4=0
 if command -v oracle-v4 >/dev/null 2>&1 && command -v "$bench4" >/dev/null 2>&1 && grep -q avx512bw /proc/cpuinfo; then v4=1; fi
