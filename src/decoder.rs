@@ -8,7 +8,7 @@ use crate::marker::Frame;
 use crate::par::{Gauge, ThreadPool};
 use crate::recon16;
 use crate::sample::{
-    YccGeom, YccPlanes, chroma_prefilter, gray_to_rgba, rgb_to_rgba, ycbcr_upsample_convert,
+    YccGeom, YccPlanes, chroma_prefilter, gray_to_rgba, rgb_to_rgba, ycbcr_rows,
     ycbcr_upsample_convert_n,
 };
 use crate::scan::{
@@ -667,6 +667,7 @@ fn decode_with(
             (true, 4) => 4,
             _ => 0,
         },
+        skip: 0,
     };
     let seed = if o.format == Format::Rgba && window.is_none() {
         take_buf(
@@ -752,6 +753,9 @@ pub(crate) struct Geom {
     pub min_size: usize,
     /// The shift of the pyramid chroma blur (3 or 4), 0 for none.
     pub prefilter: u32,
+    /// Rows of the planes above the image: context for the chroma upsampling, not converted.
+    /// Nonzero only for `RowReader`, which is serial and sets no hook.
+    pub skip: usize,
 }
 
 /// Fills the band `decode_scan_band` needs to cover `eff`: the region's own rows and columns,
@@ -994,6 +998,7 @@ pub(crate) fn build_rgba(
         vmax,
         min_size,
         prefilter,
+        skip,
     } = *g;
     let hooked = min_size == 8 && hook.is_some();
     let mut x0 = 0usize;
@@ -1009,11 +1014,14 @@ pub(crate) fn build_rgba(
     }
     let (w, h) = (r.width() as usize, r.height() as usize);
     let stride = w * 4;
-    let n = stride * h;
+    let n = stride * (h - skip);
     let mut rgba = Rgba {
         pix: Vec::new(),
         stride,
-        rect: r,
+        rect: Rect {
+            min_y: r.min_y + skip as i32,
+            ..r
+        },
     };
     if window.is_none() {
         cx.ledger.charge(n as u64)?;
@@ -1038,18 +1046,28 @@ pub(crate) fn build_rgba(
     };
     if gray_only {
         let p = &planes[0];
-        gray_to_rgba(dst, dst_stride, &p.pix[x0..], p.stride(), w, h, cx.cancel)?;
+        let at = skip * p.stride() + x0;
+        gray_to_rgba(
+            dst,
+            dst_stride,
+            &p.pix[at..],
+            p.stride(),
+            w,
+            h - skip,
+            cx.cancel,
+        )?;
     } else if f.rgb {
         let st = planes[0].stride();
+        let at = skip * st + x0;
         rgb_to_rgba(
             dst,
             dst_stride,
-            &planes[0].pix[x0..],
-            &planes[1].pix[x0..],
-            &planes[2].pix[x0..],
+            &planes[0].pix[at..],
+            &planes[1].pix[at..],
+            &planes[2].pix[at..],
             st,
             w,
-            h,
+            h - skip,
             cx.cancel,
         )?;
     } else {
@@ -1112,7 +1130,8 @@ pub(crate) fn build_rgba(
         if cx.threads > 1 {
             ycbcr_upsample_convert_n(cx, dst, dst_stride, &ycc, &geom, cb_row, cr_row)?;
         } else {
-            ycbcr_upsample_convert(dst, dst_stride, &ycc, &geom, cb_row, cr_row, cx.cancel)?;
+            let c = cx.cancel;
+            ycbcr_rows(dst, dst_stride, &ycc, &geom, skip, h, cb_row, cr_row, c)?;
         }
     }
     Ok(rgba)
