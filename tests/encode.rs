@@ -566,3 +566,52 @@ fn encode_to_reports_the_writer_error_kind() {
     );
     assert_eq!(r, Err(Error::Io(std::io::ErrorKind::BrokenPipe)));
 }
+
+fn encode_err(m: EncodeImage, chroma444: bool) -> Option<Error> {
+    let o = EncodeOptions {
+        chroma444,
+        ..Default::default()
+    };
+    jpeg::encode(m, &o, &Limits::default(), &AtomicBool::new(false)).err()
+}
+
+#[test]
+fn a_zero_width_image_with_a_huge_stride_is_a_bad_image() {
+    let stride = usize::MAX;
+    let rect = Rect::new(0, 0, 0, 32);
+    let g = Gray {
+        pix: vec![],
+        stride,
+        rect,
+    };
+    assert_eq!(
+        encode_err(EncodeImage::Gray(&g), false),
+        Some(Error::BadImage)
+    );
+    let m = Rgba {
+        pix: vec![],
+        stride,
+        rect,
+    };
+    for chroma444 in [false, true] {
+        assert_eq!(
+            encode_err(EncodeImage::Rgba(&m), chroma444),
+            Some(Error::BadImage)
+        );
+    }
+    for subsample in [Subsample::S444, Subsample::S420] {
+        let y = YCbCr {
+            y: vec![],
+            cb: vec![],
+            cr: vec![],
+            y_stride: stride,
+            c_stride: stride,
+            ratio: subsample,
+            rect,
+        };
+        assert_eq!(
+            encode_err(EncodeImage::YCbCr(&y), false),
+            Some(Error::BadImage)
+        );
+    }
+}

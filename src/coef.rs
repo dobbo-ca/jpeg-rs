@@ -48,7 +48,8 @@ pub struct DecodedCoefficients {
 ///
 /// [`Error::PixelLimit`] when the frame is over `limits.max_pixels` and [`Error::AllocLimit`]
 /// when its blocks (128 bytes each, padded to whole MCUs) would pass `limits.max_alloc`, both
-/// from the headers before any allocation; [`Error::OutOfMemory`]; [`Error::Cancelled`] when
+/// from the headers before any allocation; [`Error::ScanLimit`] for too many scans;
+/// [`Error::OutOfMemory`]; [`Error::Cancelled`] when
 /// `cancel` is set (checked once per MCU row); and the stream's own errors (the marker and decode
 /// variants of [`Error`]). Serial: spawns no thread, whatever `limits.max_threads` is.
 /// A 4-component frame is [`Error::Unsupported`], as in Go; see

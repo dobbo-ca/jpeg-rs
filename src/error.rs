@@ -26,6 +26,11 @@ pub enum Error {
         got: u64,
         max: u64,
     },
+    /// The frame has more scans than this crate decodes: 64 for a sequential frame, 256 for a
+    /// progressive one. Each scan costs time in proportion to the frame, however few bytes it has.
+    ScanLimit {
+        max: u32,
+    },
     /// The allocator refused a size that is within the limits.
     OutOfMemory,
     /// The cancel flag was set (Go's `ctx.Err()`).
@@ -94,6 +99,9 @@ impl fmt::Display for Error {
                     f,
                     "jpeg: per-call limit exceeded: max_alloc {got} over {max}"
                 );
+            }
+            Self::ScanLimit { max } => {
+                return write!(f, "jpeg: more than {max} scans");
             }
             Self::OutOfMemory => "jpeg: out of memory",
             Self::Cancelled => "jpeg: cancelled",

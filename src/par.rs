@@ -69,7 +69,8 @@ const THREAD_STACK: usize = 512 << 10;
 /// [`std::thread::available_parallelism`] threads; a caller's pool always wins.
 /// `Limits::max_threads` still caps the workers of one call, the calling thread included, and a
 /// call uses at most one more than the pool has threads. Clones share the threads, which stop
-/// when the last clone drops. A pool is not charged to `Limits::max_alloc`; its threads' stacks
+/// when the last clone drops. A call made from a rayon worker (of any pool, this one included)
+/// runs serially on that worker, with the same output. A pool is not charged to `Limits::max_alloc`; its threads' stacks
 /// and bookkeeping are its owner's.
 #[derive(Clone, Debug)]
 pub struct ThreadPool(Arc<rayon::ThreadPool>);
@@ -116,10 +117,16 @@ pub fn shared_pool_started() -> bool {
 }
 
 /// The pool a threaded pass of this call runs on and how many workers it may use, the calling
-/// thread included; `None` means run it serially. The shared pool starts here, so a caller asks
-/// only once it has a pass worth threading.
+/// thread included; `None` means run it serially, as every pass of a call made from a rayon worker
+/// does. The shared pool starts here, so a caller asks only once it has a pass worth threading.
 pub(crate) fn stage<'a>(cx: &Ctx<'a>) -> Option<(&'a ThreadPool, usize)> {
     if !cfg!(feature = "rayon") || cx.threads < 2 {
+        return None;
+    }
+    // A rayon worker that waits on another pool's scope (or its own) runs other tasks of its
+    // registry: the caller's next decode would start on this stack, under any lock it holds.
+    #[cfg(feature = "rayon")]
+    if rayon::current_thread_index().is_some() {
         return None;
     }
     let pool = match cx.pool {
@@ -218,7 +225,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Runs `f` on every job and returns the results in job order, on at most `nw` workers: the
 /// caller and up to `nw - 1` tasks on `pool`, which take jobs from one queue as they wake (a task
 /// that wakes after the queue is empty does nothing). A pool whose threads are busy only leaves
-/// the jobs to the caller, so this never fails. A panic in a job is re-raised here, after every
+/// the jobs to the caller, so this never fails. The caller must not be a rayon worker ([`stage`]
+/// sees to it): waiting on the scope, a worker would run unrelated tasks of its own registry. A panic in a job is re-raised here, after every
 /// worker has returned.
 pub(crate) fn run<J: Send, T: Send>(
     pool: &ThreadPool,

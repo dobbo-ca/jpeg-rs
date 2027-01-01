@@ -8,8 +8,8 @@ use crate::limits::check;
 use crate::marker::{Frame, MARKER_EOI};
 use crate::recon16;
 use crate::scan::{
-    Ctx, Idct, MAX_MCU_BLOCKS, NATURAL_ORDER_FAST, Plane, ScanResult, downsampled_dims,
-    fill_padding, latch_quant, max_sampling, next_marker, process_restart,
+    Ctx, Idct, MAX_MCU_BLOCKS, MAX_PROG_SCANS, NATURAL_ORDER_FAST, Plane, ScanResult,
+    downsampled_dims, fill_padding, latch_quant, max_sampling, next_marker, process_restart,
 };
 
 /// turbo's cross-scan state.
@@ -172,6 +172,10 @@ pub(crate) fn decode_prog_scans(
                     scanned,
                     err: None,
                 };
+            }
+            Ok((true, _)) if ps.scans == MAX_PROG_SCANS as usize => {
+                let max = MAX_PROG_SCANS;
+                return ProgScans::fail(true, Error::ScanLimit { max });
             }
             Ok((true, next)) => offset = next,
         }

@@ -248,6 +248,13 @@ struct McuSlot {
     yy: usize,
 }
 
+/// The most scans of a sequential and of a progressive frame ([`Error::ScanLimit`]). Every scan
+/// walks the whole frame, however few bytes it has. A legal sequential frame has one scan per
+/// component at most; libjpeg's progressive script has 10 scans for YCbCr, and one scan per
+/// coefficient and component is 190.
+const MAX_SEQ_SCANS: u32 = 64;
+pub(crate) const MAX_PROG_SCANS: u32 = 256;
+
 /// Sizes `planes` for a sequential scan decode and returns whether blocks persist across scans.
 #[allow(clippy::too_many_arguments)]
 fn prepare_planes(
@@ -368,6 +375,7 @@ fn decode_scan_inner(
     let mut truncated = false;
     let mut r;
     let mut first_scan = true;
+    let mut scans = 1;
     loop {
         // turbo's JWRN_NOT_SEQUENTIAL, then decodes as usual
         if f.scan_ss != 0 || f.scan_se != 63 || f.scan_ah != 0 || f.scan_al != 0 {
@@ -455,6 +463,10 @@ fn decode_scan_inner(
                         }),
                     };
                 }
+                if scans == MAX_SEQ_SCANS {
+                    return ScanResult::fail(true, Error::ScanLimit { max: scans });
+                }
+                scans += 1;
                 offset = next;
             }
         }
