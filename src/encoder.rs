@@ -1479,13 +1479,17 @@ fn draw_rgba(ledger: &Ledger, cancel: &AtomicBool, img: &YCbCr) -> Result<Rgba, 
 
 /// The slice must hold `rows` rows of `width` samples at `stride`.
 fn need_plane(pix: &[u8], stride: usize, width: usize, rows: usize) -> Result<(), Error> {
-    if rows == 0 || width == 0 {
+    if rows == 0 {
         return Ok(());
     }
+    // Checked for a zero width too: every row is still visited, at `row * stride`.
     let need = (rows - 1)
         .checked_mul(stride)
         .and_then(|v| v.checked_add(width))
         .ok_or(Error::BadImage)?;
+    if width == 0 {
+        return Ok(());
+    }
     if stride < width || pix.len() < need {
         return Err(Error::BadImage);
     }
