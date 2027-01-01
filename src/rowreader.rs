@@ -236,7 +236,8 @@ impl RowReader {
     ///
     /// [`Error::PixelLimit`] when the frame is over `limits.max_pixels`; [`Error::AllocLimit`] when
     /// its need is over `limits.max_alloc` or over [`ROW_READER_MAX_NEED`] (raise `max_alloc` to
-    /// read frames above 1 GiB), from the headers before any allocation; [`Error::OutOfMemory`];
+    /// read frames above 1 GiB), from the headers before any allocation; [`Error::ScanLimit`] for
+    /// too many scans; [`Error::OutOfMemory`];
     /// [`Error::Cancelled`] when `cancel` is set (once per MCU row of each scan); and the stream's
     /// own errors (the marker and decode variants of [`Error`]). Serial: spawns no thread,
     /// whatever `limits.max_threads` is.

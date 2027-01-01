@@ -167,7 +167,8 @@ pub fn decode_config(src: &[u8], tables: Option<&[u8]>, limits: &Limits) -> Resu
 ///
 /// [`Error::PixelLimit`] when the frame is over `limits.max_pixels`; [`Error::AllocLimit`] when
 /// the call would hold more than `limits.max_alloc` bytes at once, all threads together (checked
-/// from the headers before any allocation, and again at each charge); [`Error::OutOfMemory`] when
+/// from the headers before any allocation, and again at each charge); [`Error::ScanLimit`] for
+/// too many scans; [`Error::OutOfMemory`] when
 /// the allocator refuses a size within the limits; [`Error::Cancelled`] when `cancel` is set
 /// (polled once per MCU row, and every 16 rows in the colour and copy passes); [`Error::Unsupported`]
 /// for a non-empty `o.recon` with a scale or region, and for `o.pyramid` with a scale and a

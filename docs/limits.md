@@ -14,6 +14,10 @@ let d = jpeg::decode(bytes, &DecodeOptions::default(), &limits, &cancel)?;
 | `max_alloc` | `u64`, bytes | 1 GiB | `Error::AllocLimit { got, max }`; the allocator's own refusal is `Error::OutOfMemory` |
 | `max_threads` | `usize`, threads, the calling thread included | `std::thread::available_parallelism()` | none: the call uses fewer threads and gives the same output |
 
+- The number of scans is capped at a fixed 64 for a sequential frame and 256 for a progressive one
+  (`Error::ScanLimit { max }`): every scan walks the whole frame, however few bytes it has, so
+  without a cap a small file keeps a call busy for minutes. It bounds that work at the cap times the
+  frame size; it is not a time limit, so keep the cancel flag for that.
 - `max_alloc` is the enforced peak of the whole call, every thread together: memory is charged before
   it is allocated, so the peak never passes it, with one exception: under the default (1 GiB) the
   ledger's budget is the larger of `max_alloc` and the checked need of the frame, so a frame that

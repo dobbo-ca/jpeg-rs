@@ -21,6 +21,9 @@
   stripes; Go decodes a region serially. The output is the same: a band starts only where the serial
   decode jumps to an offset itself, and any band that ends short sends the decode back to the serial
   path (see [threading.md](threading.md)).
+- A sequential frame of more than 64 scans and a progressive frame of more than 256 give
+  `Error::ScanLimit`, where Go and libjpeg-turbo decode any number (a deliberate deviation: each
+  scan costs time in proportion to the frame; see [limits.md](limits.md)).
 - The process-wide memory limiter (`SetMemoryLimit`, `ErrMemoryLimit`, cgroup detection, the FIFO of
   waiting decodes) is not ported: a caller bounds its memory with `Limits::max_alloc`.
   `DecodeOptions.Workers` is `Limits::max_threads` (default `available_parallelism`, where Go's
@@ -70,6 +73,7 @@ decode errors (`NoQuantTable`, `NoHuffTable`, `EoiExpected`, `BadProgression`, `
 package's unexported ones; `Region` is the two region errors. `Format`, `UnsupportedFeature` and
 `UnexpectedEof` (Go `image/jpeg`'s `FormatError`, `UnsupportedError`, `io.ErrUnexpectedEOF`) are
 not returned by this crate; they stay for dependents that report Go-style errors.
+`ScanLimit` (the scan cap above) is Rust only.
 
 Go returns an image together with `ErrTruncated` (data ran out, a bad Huffman code, restarts out
 of sequence) or `ErrAfterScan` (a fatal marker after the last row of a single-scan frame). Rust keeps

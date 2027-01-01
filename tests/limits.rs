@@ -336,3 +336,54 @@ fn default_limits_refuse_over_the_cap_from_the_headers() {
         r => panic!("{:?}", r.map(|d| d.image.bounds())),
     }
 }
+
+/// A 16x16 JPEG of `scans` ten-byte SOS segments with no entropy data: SOF0 with 3 components
+/// repeats the scan of component 1, SOF2 (gray) repeats a DC refinement.
+fn many_scans(scans: usize, progressive: bool) -> Vec<u8> {
+    let mut b = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
+    b.extend([1u8; 64]);
+    let (sof, nc) = if progressive { (0xc2, 1) } else { (0xc0, 3) };
+    b.extend([0xff, sof, 0, 8 + 3 * nc, 8, 0, 16, 0, 16, nc]);
+    for id in 1..=nc {
+        b.extend([id, 0x11, 0]);
+    }
+    // One DC code: 0.
+    b.extend([0xff, 0xc4, 0, 20, 0, 1]);
+    b.extend([0u8; 16]);
+    let sos = |a: u8| {
+        let se = if progressive { 0 } else { 63 };
+        [0xff, 0xda, 0, 8, 1, 1, 0, 0, se, a]
+    };
+    b.extend(sos(u8::from(progressive)));
+    for _ in 1..scans {
+        b.extend(sos(if progressive { 0x10 } else { 0 }));
+    }
+    b.extend([0xff, 0xd9]);
+    b
+}
+
+#[test]
+fn a_frame_with_too_many_scans_is_refused() {
+    let l = Limits::default();
+    for (progressive, max) in [(false, 64), (true, 256)] {
+        let b = many_scans(max as usize, progressive);
+        assert!(jpeg::decode(&b, &Default::default(), &l, &go()).is_ok());
+        assert!(jpeg::RowReader::new(&b, None, &l, &go()).is_ok());
+        assert!(jpeg::decode_coefficients(&b, None, &l, &go()).is_ok());
+
+        let b = many_scans(max as usize + 1, progressive);
+        let want = Error::ScanLimit { max };
+        assert_eq!(
+            jpeg::decode(&b, &Default::default(), &l, &go()).err(),
+            Some(want.clone())
+        );
+        assert_eq!(
+            jpeg::RowReader::new(&b, None, &l, &go()).err(),
+            Some(want.clone())
+        );
+        assert_eq!(
+            jpeg::decode_coefficients(&b, None, &l, &go()).err(),
+            Some(want)
+        );
+    }
+}
