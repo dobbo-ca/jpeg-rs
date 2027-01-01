@@ -387,3 +387,36 @@ fn a_frame_with_too_many_scans_is_refused() {
         );
     }
 }
+
+/// A `usize` of 32 bits cannot hold a padded region of over 4 GiB, whatever `max_alloc` allows.
+#[cfg(target_pointer_width = "32")]
+#[test]
+fn a_decode_over_usize_is_out_of_memory() {
+    let l = Limits {
+        max_alloc: 8 << 30,
+        max_threads: 1,
+        ..Limits::default()
+    };
+    let g = Gray {
+        pix: vec![200; 256],
+        stride: 16,
+        rect: Rect::new(0, 0, 16, 16),
+    };
+    let b = jpeg::encode(EncodeImage::Gray(&g), &EncodeOptions::default(), &l, &go()).unwrap();
+    for (format, height) in [
+        (Format::Gray, 65552),
+        (Format::Rgba, 16384),
+        (Format::Rgba, 16392),
+    ] {
+        let o = DecodeOptions {
+            format,
+            region: Some(Rect::new(0, 0, 65536, height)),
+            ..Default::default()
+        };
+        assert_eq!(
+            jpeg::decode(&b, &o, &l, &go()).err(),
+            Some(Error::OutOfMemory),
+            "{format:?} {height}"
+        );
+    }
+}

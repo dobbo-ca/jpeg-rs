@@ -605,6 +605,8 @@ fn decode_with(
         need += pad_need(o.format, f, gray_only, r);
     }
     limits.check_decode_bytes(need, ext, ledger)?;
+    // `need` bounds every buffer below: a 32-bit target cannot size one it cannot hold.
+    usize::try_from(need).map_err(|_| Error::OutOfMemory)?;
     let cx = Ctx {
         cancel,
         ledger,
