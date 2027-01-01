@@ -25,6 +25,8 @@ let d = jpeg::decode(bytes, &DecodeOptions::default(), &limits, &cancel)?;
   a `usize`, because tiff-rs passes a `u64` budget down to it.
 - `max_threads = 1` runs on the calling thread and never touches a pool; 0 counts as 1 and more than 256
   as 256. The default is the machine's available parallelism (Go's default is serial).
+- A call made from a rayon worker (inside `par_iter`, say, or `ThreadPool::install`) runs serially,
+  with the same output ([threading.md](threading.md)).
 - Threads are used by `decode`, `decode_into_rgba` and `Decoder` only: the entropy decode of a baseline
   scan with a DRI in bands of restart intervals, and the YCbCr to RGBA conversion in row stripes. Each
   pass takes one worker per 8 KiB of restart-interval data or per 131072 pixels of colour conversion,

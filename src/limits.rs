@@ -44,7 +44,7 @@ pub struct Limits {
     /// [`std::thread::available_parallelism`]. A decode uses as many extra workers (from a
     /// [`crate::ThreadPool`]) as its input is big enough to feed, and only when the memory for
     /// them fits in `max_alloc`; otherwise it runs on fewer, so the output and any error are the
-    /// same for every value.
+    /// same for every value. A call made from a rayon worker runs serially whatever the value.
     pub max_threads: usize,
 }
 

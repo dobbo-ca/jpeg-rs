@@ -485,3 +485,29 @@ fn region_restart_bands_with_bad_offsets_match_serial() {
         }
     }
 }
+
+/// A rayon worker that waits on a pool's scope runs its own pool's other tasks, so a threaded
+/// decode there would re-enter its caller: it runs serially, on the shared pool or the caller's.
+#[cfg(feature = "rayon")]
+#[test]
+fn a_decode_on_a_rayon_worker_is_serial() {
+    let b = read("jpg/strip_rst.jpg");
+    let o = opts(Format::Rgba, 1);
+    let want = run(&b, &o, 1).0;
+    let own = jpeg::ThreadPool::new(2).unwrap();
+    let with_own = DecodeOptions {
+        pool: Some(&own),
+        ..o
+    };
+    let caller = rayon::ThreadPoolBuilder::new()
+        .num_threads(2)
+        .build()
+        .unwrap();
+    for o in [o, with_own] {
+        assert!(peak_of(&b, &o, 8, false) > 1);
+        caller.install(|| {
+            assert_eq!(peak_of(&b, &o, 8, false), 1);
+            assert_eq!(run(&b, &o, 8).0, want);
+        });
+    }
+}

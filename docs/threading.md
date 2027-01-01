@@ -31,6 +31,13 @@ on a reused `Decoder`; at `max_threads` 1 a reused `Decoder` allocates nothing a
 frame size (`tests/reuse_alloc.rs` asserts both; [performance.md](performance.md)). Under
 `panic = "abort"` a panic in a job stops the process, where otherwise the scope re-raises it on the caller.
 
+A call made from a rayon worker, of any pool, runs serially on that worker, whatever `max_threads`
+and the pool are, with the same output. A rayon worker that waits on a scope runs other tasks of its
+own pool meanwhile, so a threaded decode inside a caller's `par_iter` would start the next decode on
+the same stack (stack overflow) and re-enter any lock or `RefCell` borrow held across it. To
+parallelise many small images, loop over them in rayon; for one large image, call from a thread that
+is not a rayon worker.
+
 The pool and `max_threads` rules are also in [limits.md](limits.md); the bench numbers per thread count are in [benchmarks.md](benchmarks.md).
 
 `DecodeOptions::pyramid` adds no thread use: its chroma blur is one serial pass over the chroma planes
